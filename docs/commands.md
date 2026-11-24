@@ -1,0 +1,174 @@
+# Commands
+
+`gsecret` with no subcommand opens the [TUI](usage.md#the-tui). Every command takes
+`--account <name>`; without it the default account is used ([Accounts](usage.md#accounts)).
+
+| Command | Does |
+|---|---|
+| [`gsecret account add`](#gsecret-account) | Saves an account; the first one becomes the default |
+| [`gsecret account list`](#gsecret-account) | Lists the accounts, `*` marking the default |
+| [`gsecret account default`](#gsecret-account) | Changes the default account |
+| [`gsecret account remove`](#gsecret-account) | Deletes an account |
+| [`gsecret list`](#gsecret-list) | The ids of the project's secrets |
+| [`gsecret versions`](#gsecret-versions) | The versions of a secret, newest first |
+| [`gsecret get`](#gsecret-get) | A value, byte for byte, on stdout |
+| [`gsecret set`](#gsecret-set) | Publishes a new version and disables the others |
+
+## gsecret account
+
+```sh
+gsecret account add <name> --configuration <cfg> --project <project>
+gsecret account list
+gsecret account default <name>
+gsecret account remove <name>
+```
+
+| Flag | Meaning |
+|---|---|
+| `--configuration` | The gcloud configuration whose credentials are used (`gcloud config configurations list`) |
+| `--project` | The GCP project id |
+
+These commands touch only the local `config.toml`, never GCP. `add` refuses a name that
+already exists and empty values.
+
+```
+$ gsecret account list
+  NAME  CONFIGURATION  PROJECT
+* dev   dev            my-project-dev
+  prod  prod           my-project-prod
+```
+
+## gsecret list
+
+```sh
+gsecret list [--json]
+```
+
+One secret id per line. With `--json`, an array:
+
+```json
+[
+  {
+    "id": "db-pass",
+    "create_time": "2026-11-17T10:00:00.000000Z",
+    "labels": { "team": "core" }
+  }
+]
+```
+
+## gsecret versions
+
+```sh
+gsecret versions <secret> [--json]
+```
+
+```
+$ gsecret versions db-pass
+VERSION  STATE      CREATED
+      3  ENABLED    2026-11-17T10:00:00.000000Z
+      2  DISABLED   2026-11-10T09:12:00.000000Z
+      1  DESTROYED  2026-10-02T16:40:00.000000Z
+```
+
+`STATE` is `ENABLED`, `DISABLED`, `DESTROYED` or, for a state gsecret does not know,
+`UNKNOWN`. With `--json`, an array of `{"number", "state", "create_time"}`.
+
+## gsecret get
+
+```sh
+gsecret get <secret> [--version <N|latest>]
+```
+
+Writes the value to stdout exactly as stored, with no newline added, so it can be
+redirected or captured as is. `--version` takes a version number or `latest`, Secret
+Manager's alias for the newest version, which is the default.
+
+```sh
+DB_PASS=$(gsecret get db-pass)
+gsecret get tls-key --version 4 > key.pem
+```
+
+## gsecret set
+
+```sh
+gsecret set <secret> [--from-file <path>] [--keep-previous] [--allow-empty] [--json]
+```
+
+Reads the new value from stdin, or from `--from-file`, byte for byte. Publishes it as a
+new version and then disables every other `ENABLED` version of the secret.
+
+| Flag | Does |
+|---|---|
+| `--from-file <path>` | Reads the value from that file instead of stdin |
+| `--keep-previous` | Publishes and leaves the older versions enabled |
+| `--allow-empty` | Allows an empty value, which is otherwise refused |
+| `--json` | Prints the outcome as JSON |
+
+The value is never an argument: `gsecret set NAME value` is refused, and so is a `set`
+whose stdin is a terminal with no `--from-file`.
+
+```sh
+printf '%s' 's3cr3t' | gsecret set db-pass       # printf, so no trailing newline
+gsecret set tls-key --from-file ./key.pem
+gsecret get db-pass | gsecret set db-pass-copy --keep-previous
+```
+
+The secret must exist already; gsecret publishes versions, it does not create secrets
+(`gcloud secrets create`).
+
+```
+$ printf '%s' 's3cr3t' | gsecret set db-pass
+published db-pass version 4
+disabled: 3, 2
+```
+
+With `--json`:
+
+```json
+{"disabled":[3,2],"failed":[],"list_error":null,"new_version":4}
+```
+
+The version is published first. If an older version then cannot be disabled, gsecret
+still tries the others, and the output names the ones that are still enabled
+(`still enabled: 2 (disable failed: …)`, or `failed` in JSON) with exit code 1. If the
+versions cannot even be listed, nothing is disabled and `list_error` says why. Either
+way, the new version exists: run `gsecret versions` to see the state and disable the
+rest from the TUI.
+
+## Scripting
+
+### Exit codes
+
+| Code | Means |
+|---|---|
+| `0` | Success |
+| `1` | An error, or a `set` that published but left some older version enabled |
+| `2` | A usage error: a bad flag, an unknown account, an invalid id, a missing value |
+
+### Errors
+
+Without `--json`, an error is one line on stderr: `error: <message>`. With `--json`, it
+goes to stdout as:
+
+```json
+{"error":{"kind":"not_found","message":"Secret Manager returned HTTP 404"}}
+```
+
+`kind` is stable and is one of:
+
+| Kind | When |
+|---|---|
+| `usage` | The command line or the account is wrong (exit code 2) |
+| `auth` | gcloud could not issue a token, or Secret Manager answered 401 or 403 |
+| `not_found` | Secret Manager answered 404: no such secret, version or project |
+| `gcp` | Any other answer from Secret Manager, or one gsecret could not read |
+| `io` | A local problem: `gcloud` missing, a file that cannot be read, stdout closed |
+
+The messages are for people and may change; [docs/troubleshooting.md](troubleshooting.md)
+explains the common ones. No error message ever includes a secret's value.
+
+### Retries
+
+A read (`GET`) is retried on 429 and 503, three attempts in all. A write (`POST`) is never
+retried, so a slow answer cannot turn into two versions. Either kind is retried once
+after a 401, with a fresh token: a 401 means the server did nothing.

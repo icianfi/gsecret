@@ -1,0 +1,78 @@
+# Decisions
+
+Why gsecret has the shape it has. One section per decision, oldest first; each records
+what was true when it was made and what it costs.
+
+| | |
+|---|---|
+| Format | title, status, the constraint, the decision, the cost |
+| Status | `Accepted` or `Superseded by N`: nothing is deleted, only superseded |
+| Numbering | append only; a number is never reused |
+
+---
+
+## 1. gsecret stores no credentials
+
+**Status:** Accepted, 0.1.0
+
+Reading and publishing secrets takes a Google identity, and a tool that stores one
+becomes a target worth stealing.
+
+Every token comes from `gcloud auth print-access-token --configuration <cfg>`
+(`src/gcp/gcloud.rs`), lives in memory for as long as the client does and is renewed
+once on a 401. gsecret has no refresh tokens, service account keys or passwords, and
+writes none to disk. `config.toml` only names the gcloud configuration and the project.
+
+The cost is depending on a working `gcloud` on the `PATH` and one child process per
+client. In exchange, a stolen `config.toml` is worth nothing, and access is revoked in
+Google, not in gsecret.
+
+## 2. Publishing a version disables the older ones
+
+**Status:** Accepted, 0.1.0
+
+Rotating a secret means the old value stops being valid. If the older versions stay
+`ENABLED`, any client pinned to a version number keeps reading the compromised or
+expired value, and nobody notices.
+
+`gsecret set` and editing in the TUI call `commands::rotate`: `addVersion`, then
+`disable` on every `ENABLED` version other than the new one. A failure to disable one
+does not stop the others; the result lists the ones still enabled and the CLI exits
+with 1. `--keep-previous` publishes without disabling anything. Versions are disabled,
+not destroyed: they can be enabled again from the console or `gcloud`.
+
+The cost is that a consumer pinned to a specific version starts failing as soon as the
+secret is rotated. That is the intended behaviour, but it is worth knowing before
+rotating in production.
+
+## 3. A `POST` is never retried
+
+**Status:** Accepted, 0.1.0
+
+`addVersion` is not idempotent: if the request arrives and the response is lost,
+repeating it creates a second version with the same value, and the rotation would then
+disable the first.
+
+Only `GET` requests retry, 3 attempts in all, on 429 and 503, with exponential backoff
+(`src/gcp/client.rs`). A `POST` that gets a server or network error reports it as is.
+The one exception is a 401, which means the server did nothing: the token is renewed and
+the request repeated once.
+
+The cost is that a transient 503 during a rotation means running the command again by
+hand. In exchange, gsecret never creates duplicate versions on its own.
+
+## 4. The release binary cannot be pointed elsewhere
+
+**Status:** Accepted, 0.1.0
+
+The tests need to send every request to a mock server, and the simplest way is an
+environment variable with the base URL. In a release binary that same variable would
+send the account's access token, and every value published, wherever the environment
+said.
+
+`GSECRET_SECRETMANAGER_URL` is read only under `debug_assertions`
+(`src/gcp/client.rs`), which is what `cargo test` builds. CI builds the release binary
+and fails if the variable's name appears in it, and checks that it does appear in the
+debug one, so a renamed variable cannot pass for the wrong reason.
+
+The cost is that `cargo test --release` cannot run the integration tests.

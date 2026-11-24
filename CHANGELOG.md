@@ -1,0 +1,29 @@
+# Changelog
+
+Notable changes per release. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-12
+
+### Added
+
+- TUI with the list of secrets, their versions and the masked value, which hides itself
+  after 30 s.
+- Full-screen view of the value with scrolling and search (`v`, `/`, `n` / `N`).
+- Editing in `$EDITOR`, with a coloured diff of the changed lines (and two lines of
+  context) that asks for confirmation before publishing.
+- A footer that shows only the keys that act in the current state, and symbols for the
+  version states (`●` enabled, `○` disabled, `✗` destroyed).
+- CLI: `account`, `list`, `versions`, `get` and `set` (which publishes and disables the
+  older versions unless `--keep-previous` is given); `list`, `versions` and `set` accept
+  `--json`.
+- Authentication through the `gcloud` session (`--configuration`), with no credentials
+  of its own.
+
+### Security
+
+- `GSECRET_SECRETMANAGER_URL` exists only in debug builds; the release binary cannot
+  send the token to another URL.

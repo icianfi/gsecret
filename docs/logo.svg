@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140" width="520" height="140" role="img" aria-labelledby="t">
+  <title id="t">gsecret</title>
+  <style>
+    .ink { fill: #1f2933; }
+    .lock { fill: #e0a526; }
+    .shackle { fill: none; stroke: #1f2933; stroke-width: 12; stroke-linecap: round; }
+    .hole { fill: #3b2a05; }
+    .word { font-family: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace; font-weight: 700; font-size: 76px; letter-spacing: -2px; }
+    .prompt { fill: #e0a526; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #e6edf3; }
+      .shackle { stroke: #e6edf3; }
+    }
+  </style>
+  <!-- padlock -->
+  <path class="shackle" d="M36 64 V44 a26 26 0 0 1 52 0 V64"/>
+  <rect class="lock" x="18" y="62" width="88" height="66" rx="12"/>
+  <circle class="hole" cx="62" cy="88" r="9"/>
+  <rect class="hole" x="58" y="92" width="8" height="20" rx="3"/>
+  <!-- wordmark -->
+  <text class="word" x="130" y="114"><tspan class="prompt">›</tspan><tspan class="ink">gsecret</tspan></text>
+</svg>
