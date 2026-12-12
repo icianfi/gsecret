@@ -72,25 +72,39 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), GsecretError> {
 
 const IGNORED: [libc::c_int; 4] = [libc::SIGINT, libc::SIGQUIT, libc::SIGHUP, libc::SIGTERM];
 
-struct IgnoreSignals {
-    previous: [libc::sighandler_t; 4],
-}
+/// Ignores [`IGNORED`] while at least one guard lives. Dispositions belong to
+/// the whole process, so the guards share one count: the first saves the
+/// previous dispositions and only the last puts them back. Without it, a
+/// guard ending while another edit is still open would restore the defaults
+/// under it.
+struct IgnoreSignals;
+
+static IGNORING: std::sync::Mutex<(usize, [libc::sighandler_t; 4])> =
+    std::sync::Mutex::new((0, [libc::SIG_DFL; 4]));
 
 impl IgnoreSignals {
     fn new() -> Self {
-        let mut previous = [libc::SIG_DFL; 4];
-        for (slot, sig) in previous.iter_mut().zip(IGNORED) {
-            // SAFETY: SIG_IGN is a valid disposition for these signals, and
-            // the previous one is kept to be put back in Drop
-            *slot = unsafe { libc::signal(sig, libc::SIG_IGN) };
+        let mut state = IGNORING.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 == 0 {
+            for (slot, sig) in state.1.iter_mut().zip(IGNORED) {
+                // SAFETY: SIG_IGN is a valid disposition for these signals,
+                // and the previous one is kept to be put back by the last guard
+                *slot = unsafe { libc::signal(sig, libc::SIG_IGN) };
+            }
         }
-        Self { previous }
+        state.0 += 1;
+        Self
     }
 }
 
 impl Drop for IgnoreSignals {
     fn drop(&mut self) {
-        for (prev, sig) in self.previous.iter().zip(IGNORED) {
+        let mut state = IGNORING.lock().unwrap_or_else(|e| e.into_inner());
+        state.0 -= 1;
+        if state.0 > 0 {
+            return;
+        }
+        for (prev, sig) in state.1.iter().zip(IGNORED) {
             if *prev != libc::SIG_ERR {
                 // SAFETY: `prev` is a disposition libc::signal returned for
                 // this same signal
@@ -220,6 +234,28 @@ mod tests {
         assert!(err.is_err());
         let path = std::fs::read_to_string(&mark).unwrap();
         assert!(!std::path::Path::new(path.trim()).exists());
+    }
+
+    fn sigint_disposition() -> libc::sighandler_t {
+        // SAFETY: a null new action only reads the current one into `old`
+        unsafe {
+            let mut old: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(libc::SIGINT, std::ptr::null(), &mut old);
+            old.sa_sigaction
+        }
+    }
+
+    #[test]
+    fn overlapping_guards_keep_ignoring_until_the_last_one_ends() {
+        let first = IgnoreSignals::new();
+        let second = IgnoreSignals::new();
+        drop(first);
+        assert_eq!(
+            sigint_disposition(),
+            libc::SIG_IGN,
+            "the second edit is still open"
+        );
+        drop(second);
     }
 
     #[test]
