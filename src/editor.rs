@@ -180,8 +180,10 @@ mod tests {
         let ed = fake_editor(
             dir.path(),
             &format!(
-                "echo \"$1\" > '{m}.path'; (stat -f %Lp \"$1\" 2>/dev/null || stat -c %a \"$1\") > '{m}.mode'; \
-                 (stat -f %Lp \"$(dirname \"$1\")\" 2>/dev/null || stat -c %a \"$(dirname \"$1\")\") > '{m}.dir'; \
+                // GNU stat takes -f too (file system status) and prints before
+                // failing, so only the output of the stat that succeeds is kept
+                "mode() {{ m=$(stat -c %a \"$1\" 2>/dev/null) || m=$(stat -f %Lp \"$1\"); echo \"$m\"; }}; \
+                 echo \"$1\" > '{m}.path'; mode \"$1\" > '{m}.mode'; mode \"$(dirname \"$1\")\" > '{m}.dir'; \
                  grep -q viejo \"$1\" || exit 3; printf nuevo > \"$1\"",
                 m = mark.display()
             ),
