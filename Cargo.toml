@@ -28,7 +28,7 @@ anyhow = "1"
 ratatui = "0.30"
 crossterm = { version = "0.29", features = ["use-dev-tty"] }
 zeroize = "1"
-base64 = "0.22"
+base64 = "0.23"
 libc = "0.2"
 # Already in the tree through ratatui; wraps diff lines by display width.
 unicode-width = "0.2"
