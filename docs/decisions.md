@@ -76,3 +76,22 @@ and fails if the variable's name appears in it, and checks that it does appear i
 debug one, so a renamed variable cannot pass for the wrong reason.
 
 The cost is that `cargo test --release` cannot run the integration tests.
+
+## 5. TLS uses aws-lc-rs, for post-quantum key exchange
+
+**Status:** Accepted, 0.1.0
+
+gsecret started with rustls on *ring*, the smaller provider (gtunnel made the same
+choice). rustls 0.23.48 deprecated *ring*'s provider because it has no post-quantum key
+exchange. For gsecret that matters more than for most clients: what travels over the
+connection is the value of secrets, which often live for years. Traffic recorded today
+could be decrypted once a large enough quantum computer exists ("harvest now, decrypt
+later"); a post-quantum key exchange closes that door. The access token, by contrast,
+expires within the hour.
+
+The client installs the `aws-lc-rs` provider (`src/http.rs`), whose key exchange tries
+X25519MLKEM768 first, and a test checks that order. `secretmanager.googleapis.com`
+negotiates X25519MLKEM768 with TLS 1.3; *ring* is no longer in the dependency tree.
+
+The cost is a bigger binary (about 1.4 MB more), a longer build, and a C library
+(aws-lc) compiled for each target, including the static Linux ones.
