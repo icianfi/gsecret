@@ -42,6 +42,10 @@ gsecret stores no tokens. Each client asks
 renews it once on a 401. `config.toml` only holds account, gcloud configuration and
 project names, and is written with mode `0600`.
 
+The connection uses TLS through rustls with the aws-lc-rs provider, whose key exchange
+is post-quantum (X25519MLKEM768), so traffic recorded today stays protected even
+against a future quantum computer ([decision 5](docs/decisions.md)).
+
 The release binary always talks to `https://secretmanager.googleapis.com`. The variable
 the tests use to point it at a mock server is compiled into debug builds only, and CI
 checks that the release binary does not contain it.

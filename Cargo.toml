@@ -15,10 +15,11 @@ categories = ["command-line-utilities"]
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
-# rustls-no-provider keeps aws-lc-rs out of the build; crate::http installs ring.
+# rustls-no-provider: reqwest picks no provider; crate::http installs aws-lc-rs.
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider"] }
-# Named directly so the ring provider is reachable from crate::http.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# Named directly so the aws-lc-rs provider is reachable from crate::http. It is
+# the one with post-quantum key exchange (decision 5); ring has none.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"

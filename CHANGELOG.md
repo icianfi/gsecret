@@ -27,3 +27,5 @@ Notable changes per release. The format follows
 
 - `GSECRET_SECRETMANAGER_URL` exists only in debug builds; the release binary cannot
   send the token to another URL.
+- TLS uses rustls with the aws-lc-rs provider, so the connection to Secret Manager uses
+  post-quantum key exchange (X25519MLKEM768).
