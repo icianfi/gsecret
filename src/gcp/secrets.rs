@@ -114,7 +114,7 @@ fn check_project(id: &str) -> Result<(), GsecretError> {
     })
 }
 
-fn check_version(v: &str) -> Result<(), GsecretError> {
+pub fn check_version(v: &str) -> Result<(), GsecretError> {
     if v == "latest" || (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit())) {
         Ok(())
     } else {
