@@ -6,6 +6,8 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Added
 
 - `gsecret demo`: the TUI, and `list`, `versions`, `get` and `set`, on a made-up project

@@ -38,7 +38,7 @@ Pick the archive for your machine: `macos-arm64`, `macos-intel`, `linux-amd64` o
 `linux-arm64`.
 
 ```sh
-VERSION=v0.1.0
+VERSION=v0.2.0
 F="gsecret-macos-arm64-${VERSION}.tar.gz"
 curl -fsSLO "https://github.com/icianfi/gsecret/releases/download/${VERSION}/$F"
 curl -fsSLO "https://github.com/icianfi/gsecret/releases/download/${VERSION}/$F.sha256"

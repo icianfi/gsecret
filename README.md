@@ -50,7 +50,7 @@ gsecret handles secrets, so you may prefer to read the script first:
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh
 less install.sh
-sh install.sh                      # or: sh install.sh --version v0.1.0 --dir /usr/local/bin
+sh install.sh                      # or: sh install.sh --version v0.2.0 --dir /usr/local/bin
 ```
 
 It checks the archive against its `.sha256` and, when `gh` is installed and logged in,
