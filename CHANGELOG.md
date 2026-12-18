@@ -6,6 +6,12 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `gsecret demo`: the TUI, and `list`, `versions`, `get` and `set`, on a made-up project
+  held in memory. No GCP, gcloud, config file or network.
+- Demo GIFs in the README and the docs, recorded with VHS from `docs/tapes/`.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

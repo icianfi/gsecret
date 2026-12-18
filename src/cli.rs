@@ -4,10 +4,10 @@
 
 use crate::commands::{self, RotateOutcome};
 use crate::config::{self, Account, Config};
+use crate::demo::{DemoStore, DEMO_ACCOUNT};
 use crate::error::GsecretError;
-use crate::gcp::client::GcpClient;
-use crate::gcp::secrets;
 use crate::secret::SecretValue;
+use crate::store::{GcpStore, SecretStore};
 use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::json;
 use std::io::{IsTerminal, Read, Write};
@@ -34,6 +34,18 @@ pub enum Command {
         #[command(subcommand)]
         cmd: AccountCmd,
     },
+    #[command(flatten)]
+    Secret(SecretCmd),
+    /// Open the TUI, or run a command, over synthetic secrets: no GCP, no config, no login
+    Demo {
+        #[command(subcommand)]
+        cmd: Option<SecretCmd>,
+    },
+}
+
+/// The commands that read or write secrets, for a real account or the demo.
+#[derive(Subcommand)]
+pub enum SecretCmd {
     /// List the secrets of the project
     List {
         /// Print the secrets as JSON
@@ -108,12 +120,13 @@ pub async fn run(cli: Cli) -> i32 {
     let Some(command) = cli.command else {
         return cmd_tui(cli.account.as_deref()).await;
     };
-    let json = matches!(
-        command,
-        Command::List { json: true }
-            | Command::Versions { json: true, .. }
-            | Command::Set { json: true, .. }
-    );
+    let json = match &command {
+        Command::Secret(cmd) | Command::Demo { cmd: Some(cmd) } => wants_json(cmd),
+        Command::Account { .. } | Command::Demo { cmd: None } => false,
+    };
+    if matches!(command, Command::Demo { cmd: None }) {
+        return cmd_demo_tui().await;
+    }
     match dispatch(command, cli.account.as_deref()).await {
         Ok(Outcome::Ok) => 0,
         Ok(Outcome::Incomplete) => 1,
@@ -124,10 +137,27 @@ pub async fn run(cli: Cli) -> i32 {
     }
 }
 
-/// No subcommand: the TUI when there is a terminal, the help otherwise.
-async fn cmd_tui(account: Option<&str>) -> i32 {
+fn wants_json(cmd: &SecretCmd) -> bool {
+    matches!(
+        cmd,
+        SecretCmd::List { json: true }
+            | SecretCmd::Versions { json: true, .. }
+            | SecretCmd::Set { json: true, .. }
+    )
+}
+
+/// The TUI needs a terminal on both ends; without one, print the help.
+fn no_terminal() -> bool {
     if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
         let _ = Cli::command().print_help();
+        return true;
+    }
+    false
+}
+
+/// No subcommand: the TUI when there is a terminal, the help otherwise.
+async fn cmd_tui(account: Option<&str>) -> i32 {
+    if no_terminal() {
         return 0;
     }
     let cfg = match Config::load_from(&config::config_path()) {
@@ -144,7 +174,21 @@ async fn cmd_tui(account: Option<&str>) -> i32 {
             return exit_code(&e);
         }
     };
-    match crate::tui::run(&acct).await {
+    match crate::tui::run(&GcpStore::for_account(&acct), &acct.name).await {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            1
+        }
+    }
+}
+
+/// `gsecret demo`: the TUI over the synthetic project. No config is read.
+async fn cmd_demo_tui() -> i32 {
+    if no_terminal() {
+        return 0;
+    }
+    match crate::tui::run(&DemoStore::new(), DEMO_ACCOUNT).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -172,35 +216,59 @@ fn report_error(e: &GsecretError, json: bool) {
 }
 
 async fn dispatch(command: Command, account: Option<&str>) -> Result<Outcome, GsecretError> {
+    if let Command::Demo { cmd } = command {
+        // `run` opens the TUI for a bare `gsecret demo`
+        let Some(cmd) = cmd else {
+            return Ok(Outcome::Ok);
+        };
+        check_stray(&cmd)?;
+        return run_secret_cmd(&DemoStore::new(), cmd).await;
+    }
     let path = config::config_path();
     let cfg = Config::load_from(&path).map_err(|e| GsecretError::Io(format!("{e:#}")))?;
     match command {
         Command::Account { cmd } => cmd_account(cmd, cfg, &path),
-        Command::List { json } => cmd_list(cfg.resolve(account)?, json).await,
-        Command::Versions { secret, json } => {
-            cmd_versions(cfg.resolve(account)?, &secret, json).await
+        Command::Secret(cmd) => {
+            check_stray(&cmd)?;
+            run_secret_cmd(&GcpStore::for_account(cfg.resolve(account)?), cmd).await
         }
-        Command::Get { secret, version } => cmd_get(cfg.resolve(account)?, &secret, &version).await,
-        Command::Set {
+        Command::Demo { .. } => unreachable!("handled above"),
+    }
+}
+
+/// A value typed after `set <secret>` is refused before anything else runs.
+fn check_stray(cmd: &SecretCmd) -> Result<(), GsecretError> {
+    match cmd {
+        SecretCmd::Set { stray, .. } if !stray.is_empty() => Err(GsecretError::Usage(
+            "`gsecret set` takes no value argument: pipe the value on stdin or pass --from-file"
+                .into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+async fn run_secret_cmd<S: SecretStore>(
+    store: &S,
+    cmd: SecretCmd,
+) -> Result<Outcome, GsecretError> {
+    match cmd {
+        SecretCmd::List { json } => cmd_list(store, json).await,
+        SecretCmd::Versions { secret, json } => cmd_versions(store, &secret, json).await,
+        SecretCmd::Get { secret, version } => cmd_get(store, &secret, &version).await,
+        SecretCmd::Set {
             secret,
             from_file,
             keep_previous,
             allow_empty,
             json,
-            stray,
+            stray: _,
         } => {
-            if !stray.is_empty() {
-                return Err(GsecretError::Usage(
-                    "`gsecret set` takes no value argument: pipe the value on stdin or pass --from-file".into(),
-                ));
-            }
-            let acct = cfg.resolve(account)?;
             let value = read_value(
                 from_file.as_deref(),
                 std::io::stdin().is_terminal(),
                 allow_empty,
             )?;
-            cmd_set(acct, &secret, &value, keep_previous, json).await
+            cmd_set(store, &secret, &value, keep_previous, json).await
         }
     }
 }
@@ -295,8 +363,8 @@ fn cmd_account(
     Ok(Outcome::Ok)
 }
 
-async fn cmd_list(acct: &Account, json: bool) -> Result<Outcome, GsecretError> {
-    let list = secrets::list_secrets(&GcpClient::for_account(acct), &acct.project).await?;
+async fn cmd_list<S: SecretStore>(store: &S, json: bool) -> Result<Outcome, GsecretError> {
+    let list = store.list_secrets().await?;
     if json {
         println!(
             "{}",
@@ -310,8 +378,12 @@ async fn cmd_list(acct: &Account, json: bool) -> Result<Outcome, GsecretError> {
     Ok(Outcome::Ok)
 }
 
-async fn cmd_versions(acct: &Account, secret: &str, json: bool) -> Result<Outcome, GsecretError> {
-    let list = secrets::list_versions(&GcpClient::for_account(acct), &acct.project, secret).await?;
+async fn cmd_versions<S: SecretStore>(
+    store: &S,
+    secret: &str,
+    json: bool,
+) -> Result<Outcome, GsecretError> {
+    let list = store.list_versions(secret).await?;
     if json {
         println!(
             "{}",
@@ -326,14 +398,12 @@ async fn cmd_versions(acct: &Account, secret: &str, json: bool) -> Result<Outcom
     Ok(Outcome::Ok)
 }
 
-async fn cmd_get(acct: &Account, secret: &str, version: &str) -> Result<Outcome, GsecretError> {
-    let value = secrets::access(
-        &GcpClient::for_account(acct),
-        &acct.project,
-        secret,
-        version,
-    )
-    .await?;
+async fn cmd_get<S: SecretStore>(
+    store: &S,
+    secret: &str,
+    version: &str,
+) -> Result<Outcome, GsecretError> {
+    let value = store.access(secret, version).await?;
     let mut out = std::io::stdout().lock();
     out.write_all(value.expose())
         .and_then(|_| out.flush())
@@ -341,15 +411,14 @@ async fn cmd_get(acct: &Account, secret: &str, version: &str) -> Result<Outcome,
     Ok(Outcome::Ok)
 }
 
-async fn cmd_set(
-    acct: &Account,
+async fn cmd_set<S: SecretStore>(
+    store: &S,
     secret: &str,
     value: &SecretValue,
     keep_previous: bool,
     json: bool,
 ) -> Result<Outcome, GsecretError> {
-    let c = GcpClient::for_account(acct);
-    let out = commands::rotate(&c, &acct.project, secret, value, keep_previous).await?;
+    let out = commands::rotate(store, secret, value, keep_previous).await?;
     if json {
         println!("{}", rotate_json(&out));
     } else {

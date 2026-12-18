@@ -13,6 +13,7 @@
 | [`gsecret versions`](#gsecret-versions) | The versions of a secret, newest first |
 | [`gsecret get`](#gsecret-get) | A value, byte for byte, on stdout |
 | [`gsecret set`](#gsecret-set) | Publishes a new version and disables the others |
+| [`gsecret demo`](#gsecret-demo) | The TUI, or any of the four above, on made-up secrets |
 
 ## gsecret account
 
@@ -134,6 +135,35 @@ still tries the others, and the output names the ones that are still enabled
 versions cannot even be listed, nothing is disabled and `list_error` says why. Either
 way, the new version exists: run `gsecret versions` to see the state and disable the
 rest from the TUI.
+
+## gsecret demo
+
+```sh
+gsecret demo                  # the TUI
+gsecret demo list [--json]
+gsecret demo versions <secret> [--json]
+gsecret demo get <secret> [--version <n|latest>]
+gsecret demo set <secret> [--from-file <path>] [--keep-previous] [--allow-empty] [--json]
+```
+
+The TUI and the four secret commands, with the same flags, output and exit codes, on
+`acme-demo`: seven made-up secrets held in memory. It reads no config file, runs no
+gcloud and opens no connection, and `--account` is ignored. Writes change only the
+in-memory copy, and each run starts from the same data, so a `set` does not show up in
+the next `versions`:
+
+```console
+$ gsecret demo versions api-key
+VERSION  STATE      CREATED
+      3  ENABLED    2026-11-04T08:41:27Z
+      2  DISABLED   2026-06-15T14:03:10Z
+      1  DESTROYED  2026-03-02T09:12:44Z
+$ printf 'x\n' | gsecret demo set app-env
+published app-env version 3
+disabled: 2
+```
+
+![The gsecret commands run on the demo project](demo-cli.gif)
 
 ## Scripting
 

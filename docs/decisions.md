@@ -95,3 +95,20 @@ negotiates X25519MLKEM768 with TLS 1.3; *ring* is no longer in the dependency tr
 
 The cost is a bigger binary (about 1.4 MB more), a longer build, and a C library
 (aws-lc) compiled for each target, including the static Linux ones.
+
+## 6. The demo is a second store, not a fake server
+
+**Status:** Accepted, unreleased
+
+`gsecret demo` needs the real TUI and commands over made-up data. Pointing the client
+at a fake Secret Manager inside the binary would need the API URL to be changeable in
+release builds, which [decision 4](#4-the-release-binary-cannot-be-pointed-elsewhere)
+rules out, and an HTTP server in the binary.
+
+Instead the TUI, the commands and `rotate` talk to a `SecretStore` trait
+(`src/store.rs`). `GcpStore` is Secret Manager; `DemoStore` (`src/demo.rs`) is the
+made-up project in memory. The demo runs the same rotate, diff and confirm code as a
+real account, and its tests cover it without a mock server.
+
+The cost is one more layer between the TUI and the API, and a fixture that has to keep
+behaving like Secret Manager (`latest`, disabled and destroyed versions, errors).

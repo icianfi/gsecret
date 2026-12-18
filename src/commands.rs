@@ -2,9 +2,9 @@
 //! prints nothing.
 
 use crate::error::GsecretError;
-use crate::gcp::client::GcpClient;
-use crate::gcp::secrets::{self, VersionState};
+use crate::gcp::secrets::VersionState;
 use crate::secret::SecretValue;
+use crate::store::SecretStore;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -28,14 +28,13 @@ impl RotateOutcome {
 /// Publish `value` as a new version and, unless `keep_previous`, disable
 /// every other enabled version. A failure to disable one version does not
 /// stop the others; it is reported in `failed`.
-pub async fn rotate(
-    c: &GcpClient,
-    project: &str,
+pub async fn rotate<S: SecretStore>(
+    store: &S,
     secret: &str,
     value: &SecretValue,
     keep_previous: bool,
 ) -> Result<RotateOutcome, GsecretError> {
-    let new = secrets::add_version(c, project, secret, value).await?;
+    let new = store.add_version(secret, value).await?;
     let mut out = RotateOutcome {
         new_version: new.number,
         disabled: Vec::new(),
@@ -47,7 +46,7 @@ pub async fn rotate(
     }
     // The version exists now: a failure from here on is reported in the
     // outcome, never as an error that would hide the publish
-    let versions = match secrets::list_versions(c, project, secret).await {
+    let versions = match store.list_versions(secret).await {
         Ok(v) => v,
         Err(e) => {
             out.list_error = Some(e.to_string());
@@ -58,7 +57,7 @@ pub async fn rotate(
         .iter()
         .filter(|v| v.state == VersionState::Enabled && v.number != new.number)
     {
-        match secrets::disable_version(c, project, secret, v.number).await {
+        match store.disable_version(secret, v.number).await {
             Ok(_) => out.disabled.push(v.number),
             Err(e) => out.failed.push((v.number, e.to_string())),
         }
@@ -69,7 +68,8 @@ pub async fn rotate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gcp::client::TokenSource;
+    use crate::gcp::client::{GcpClient, TokenSource};
+    use crate::store::GcpStore;
     use serde_json::json;
     use wiremock::matchers::{method, path, path_regex};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -109,8 +109,11 @@ mod tests {
             .await;
     }
 
-    fn client(server: &MockServer) -> GcpClient {
-        GcpClient::new(TokenSource::Static("t".into()), server.uri())
+    fn client(server: &MockServer) -> GcpStore {
+        GcpStore::new(
+            GcpClient::new(TokenSource::Static("t".into()), server.uri()),
+            "p".into(),
+        )
     }
 
     fn value() -> SecretValue {
@@ -125,7 +128,7 @@ mod tests {
         mount_disable(&server, 2, 200, 1).await;
         mount_disable(&server, 1, 200, 0).await;
         mount_disable(&server, 4, 200, 0).await;
-        let out = rotate(&client(&server), "p", "s", &value(), false)
+        let out = rotate(&client(&server), "s", &value(), false)
             .await
             .unwrap();
         assert_eq!(out.new_version, 4);
@@ -141,7 +144,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(503))
             .mount(&server)
             .await;
-        let out = rotate(&client(&server), "p", "s", &value(), false)
+        let out = rotate(&client(&server), "s", &value(), false)
             .await
             .unwrap();
         assert_eq!(out.new_version, 4);
@@ -157,9 +160,7 @@ mod tests {
             .expect(0)
             .mount(&server)
             .await;
-        let out = rotate(&client(&server), "p", "s", &value(), true)
-            .await
-            .unwrap();
+        let out = rotate(&client(&server), "s", &value(), true).await.unwrap();
         assert_eq!(out.new_version, 4);
         assert!(out.disabled.is_empty());
     }
@@ -170,7 +171,7 @@ mod tests {
         mount_versions(&server).await;
         mount_disable(&server, 3, 200, 1).await;
         mount_disable(&server, 2, 500, 1).await;
-        let out = rotate(&client(&server), "p", "s", &value(), false)
+        let out = rotate(&client(&server), "s", &value(), false)
             .await
             .unwrap();
         assert_eq!(out.disabled, [3]);
@@ -186,7 +187,7 @@ mod tests {
             .expect(0)
             .mount(&server)
             .await;
-        let err = rotate(&client(&server), "p", "s", &value(), false)
+        let err = rotate(&client(&server), "s", &value(), false)
             .await
             .unwrap_err();
         assert_eq!(err.kind(), "auth");

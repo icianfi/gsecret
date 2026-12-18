@@ -7,11 +7,10 @@ pub mod ui;
 pub mod view;
 
 use crate::commands;
-use crate::config::Account;
 use crate::error::GsecretError;
-use crate::gcp::client::GcpClient;
-use crate::gcp::secrets::{self, VersionState};
+use crate::gcp::secrets::VersionState;
 use crate::secret::SecretValue;
+use crate::store::SecretStore;
 use crate::{clipboard, editor};
 use app::{App, Effect, PendingWrite};
 use crossterm::event::{self, Event, KeyEventKind};
@@ -20,18 +19,22 @@ use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(250);
 
-pub async fn run(acct: &Account) -> anyhow::Result<()> {
+/// Opens the TUI over `store`; `account` is the name the header shows.
+pub async fn run<S: SecretStore>(store: &S, account: &str) -> anyhow::Result<()> {
     // ratatui::init enters the alternate screen and installs a panic hook
     // that restores the terminal before the panic message is printed
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, acct).await;
+    let result = event_loop(&mut terminal, store, account).await;
     ratatui::restore();
     result
 }
 
-async fn event_loop(terminal: &mut DefaultTerminal, acct: &Account) -> anyhow::Result<()> {
-    let client = GcpClient::for_account(acct);
-    let mut app = App::new(acct.name.clone(), acct.project.clone());
+async fn event_loop<S: SecretStore>(
+    terminal: &mut DefaultTerminal,
+    store: &S,
+    account: &str,
+) -> anyhow::Result<()> {
+    let mut app = App::new(account.to_string(), store.project().to_string());
     let mut pending = Some(Effect::Refresh);
     loop {
         if let Some(effect) = pending.take() {
@@ -42,7 +45,7 @@ async fn event_loop(terminal: &mut DefaultTerminal, acct: &Account) -> anyhow::R
                 app.status = Some(label);
                 terminal.draw(|f| ui::draw(f, &app))?;
             }
-            pending = execute(effect, &client, acct, &mut app, terminal).await?;
+            pending = execute(effect, store, &mut app, terminal).await?;
             // A busy label is cleared once its effect is done
             if app.status.as_deref().is_some_and(|s| s.ends_with('…')) {
                 app.status = None;
@@ -79,32 +82,30 @@ fn busy_label(effect: &Effect) -> Option<String> {
 
 /// Carries out one effect. Errors from GCP become notices; only terminal
 /// I/O errors end the loop. Returns a follow-up effect, if any.
-async fn execute(
+async fn execute<S: SecretStore>(
     effect: Effect,
-    c: &GcpClient,
-    acct: &Account,
+    store: &S,
     app: &mut App,
     terminal: &mut DefaultTerminal,
 ) -> anyhow::Result<Option<Effect>> {
-    let project = acct.project.as_str();
     match effect {
         Effect::None | Effect::Quit => {}
-        Effect::Refresh => match secrets::list_secrets(c, project).await {
+        Effect::Refresh => match store.list_secrets().await {
             Ok(list) => app.set_secrets(list),
             Err(e) => app.fail(&e),
         },
-        Effect::LoadVersions(secret) => match secrets::list_versions(c, project, &secret).await {
+        Effect::LoadVersions(secret) => match store.list_versions(&secret).await {
             Ok(v) => app.set_versions(&secret, v),
             Err(e) => app.fail(&e),
         },
         Effect::Reveal { secret, number } => {
-            match secrets::access(c, project, &secret, &number.to_string()).await {
+            match store.access(&secret, &number.to_string()).await {
                 Ok(v) => app.set_revealed(v, Instant::now()),
                 Err(e) => app.fail(&e),
             }
         }
         Effect::Copy { secret, number } => {
-            let copied = match secrets::access(c, project, &secret, &number.to_string()).await {
+            let copied = match store.access(&secret, &number.to_string()).await {
                 Ok(v) => clipboard::copy(&v),
                 Err(e) => Err(e),
             };
@@ -118,12 +119,12 @@ async fn execute(
             }
         }
         Effect::Edit { secret } => {
-            if let Err(e) = edit(c, project, &secret, app, terminal).await? {
+            if let Err(e) = edit(store, &secret, app, terminal).await? {
                 app.fail(&e);
             }
         }
         Effect::Execute(PendingWrite::Rotate { secret, value, .. }) => {
-            match commands::rotate(c, project, &secret, &value, false).await {
+            match commands::rotate(store, &secret, &value, false).await {
                 Ok(out) => {
                     app.rotated(&secret, &out);
                     return Ok(Some(Effect::LoadVersions(secret)));
@@ -132,7 +133,7 @@ async fn execute(
             }
         }
         Effect::Execute(PendingWrite::Disable { secret, number }) => {
-            match secrets::disable_version(c, project, &secret, number).await {
+            match store.disable_version(&secret, number).await {
                 Ok(_) => {
                     app.notice(format!("✓ {secret}: version {number} disabled"));
                     return Ok(Some(Effect::LoadVersions(secret)));
@@ -147,14 +148,13 @@ async fn execute(
 /// Loads the versions (for the confirm count), fetches the newest enabled
 /// value, and hands it to the editor with the screen suspended. The outer
 /// `Result` is terminal I/O; the inner one is a GCP or editor failure.
-async fn edit(
-    c: &GcpClient,
-    project: &str,
+async fn edit<S: SecretStore>(
+    store: &S,
     secret: &str,
     app: &mut App,
     terminal: &mut DefaultTerminal,
 ) -> anyhow::Result<Result<(), GsecretError>> {
-    let versions = match secrets::list_versions(c, project, secret).await {
+    let versions = match store.list_versions(secret).await {
         Ok(v) => v,
         Err(e) => return Ok(Err(e)),
     };
@@ -164,7 +164,7 @@ async fn edit(
         .map(|v| v.number);
     app.set_versions(secret, versions);
     let original = match newest {
-        Some(n) => match secrets::access(c, project, secret, &n.to_string()).await {
+        Some(n) => match store.access(secret, &n.to_string()).await {
             Ok(v) => v,
             Err(e) => return Ok(Err(e)),
         },
