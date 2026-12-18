@@ -44,6 +44,21 @@ check what is visible, such as a key in the footer or a line of the diff.
 
 A change in behaviour comes with a test that failed before it.
 
+## Demo GIFs
+
+The GIFs in the README and the docs are recorded with [VHS](https://github.com/charmbracelet/vhs)
+from the tapes in `docs/tapes/`, on `gsecret demo`, so they show no real project. Each
+tape puts `target/release` first on `PATH`, so it records the binary this checkout builds:
+
+```sh
+cargo build --release
+vhs docs/tapes/demo-edit.tape     # docs/demo-edit.gif, the one at the top of the README
+vhs docs/tapes/demo-tui.tape      # docs/demo-tui.gif
+vhs docs/tapes/demo-cli.tape      # docs/demo-cli.gif
+```
+
+Re-record the ones a change to the TUI or the output makes stale, in the same pull request.
+
 ## Rules that are not negotiable
 
 These are what gsecret promises in [SECURITY.md](SECURITY.md); a change that breaks one

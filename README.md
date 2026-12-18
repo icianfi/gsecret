@@ -12,6 +12,10 @@
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg" alt="Platform: macOS and Linux">
 </p>
 
+<p align="center">
+  <img src="docs/demo-edit.gif" alt="Editing a secret in the gsecret TUI: one changed line in the diff, confirmed, published as a new version while the old one is disabled" width="820">
+</p>
+
 ## What gsecret is
 
 GCP Secret Manager from your terminal. Browse the secrets of a project and their
@@ -57,6 +61,8 @@ source: [docs/usage.md](docs/usage.md#install).
 ## Quick start
 
 ```sh
+gsecret demo                              # try the TUI on made-up secrets: no GCP, no login
+
 # An account is a name for a gcloud configuration and a project
 gsecret account add dev --configuration dev --project my-project-dev
 
@@ -74,6 +80,7 @@ right now.
 
 | I want to | Read |
 |---|---|
+| Try it before setting anything up | [`gsecret demo`](docs/usage.md#the-demo) |
 | Check the roles and APIs gsecret needs | [docs/gcp.md](docs/gcp.md) |
 | Go from a clean machine to a first secret | [Getting set up](docs/usage.md#getting-set-up) |
 | Learn the TUI and its keys | [The TUI](docs/usage.md#the-tui) |
