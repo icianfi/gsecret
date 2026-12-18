@@ -5,9 +5,8 @@
 use crate::commands::{self, RotateOutcome};
 use crate::config::{self, Account, Config};
 use crate::error::GsecretError;
-use crate::gcp::client::GcpClient;
-use crate::gcp::secrets;
 use crate::secret::SecretValue;
+use crate::store::{GcpStore, SecretStore};
 use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::json;
 use std::io::{IsTerminal, Read, Write};
@@ -144,7 +143,7 @@ async fn cmd_tui(account: Option<&str>) -> i32 {
             return exit_code(&e);
         }
     };
-    match crate::tui::run(&acct).await {
+    match crate::tui::run(&GcpStore::for_account(&acct), &acct.name).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -176,11 +175,20 @@ async fn dispatch(command: Command, account: Option<&str>) -> Result<Outcome, Gs
     let cfg = Config::load_from(&path).map_err(|e| GsecretError::Io(format!("{e:#}")))?;
     match command {
         Command::Account { cmd } => cmd_account(cmd, cfg, &path),
-        Command::List { json } => cmd_list(cfg.resolve(account)?, json).await,
-        Command::Versions { secret, json } => {
-            cmd_versions(cfg.resolve(account)?, &secret, json).await
+        Command::List { json } => {
+            cmd_list(&GcpStore::for_account(cfg.resolve(account)?), json).await
         }
-        Command::Get { secret, version } => cmd_get(cfg.resolve(account)?, &secret, &version).await,
+        Command::Versions { secret, json } => {
+            cmd_versions(&GcpStore::for_account(cfg.resolve(account)?), &secret, json).await
+        }
+        Command::Get { secret, version } => {
+            cmd_get(
+                &GcpStore::for_account(cfg.resolve(account)?),
+                &secret,
+                &version,
+            )
+            .await
+        }
         Command::Set {
             secret,
             from_file,
@@ -194,13 +202,13 @@ async fn dispatch(command: Command, account: Option<&str>) -> Result<Outcome, Gs
                     "`gsecret set` takes no value argument: pipe the value on stdin or pass --from-file".into(),
                 ));
             }
-            let acct = cfg.resolve(account)?;
+            let store = GcpStore::for_account(cfg.resolve(account)?);
             let value = read_value(
                 from_file.as_deref(),
                 std::io::stdin().is_terminal(),
                 allow_empty,
             )?;
-            cmd_set(acct, &secret, &value, keep_previous, json).await
+            cmd_set(&store, &secret, &value, keep_previous, json).await
         }
     }
 }
@@ -295,8 +303,8 @@ fn cmd_account(
     Ok(Outcome::Ok)
 }
 
-async fn cmd_list(acct: &Account, json: bool) -> Result<Outcome, GsecretError> {
-    let list = secrets::list_secrets(&GcpClient::for_account(acct), &acct.project).await?;
+async fn cmd_list<S: SecretStore>(store: &S, json: bool) -> Result<Outcome, GsecretError> {
+    let list = store.list_secrets().await?;
     if json {
         println!(
             "{}",
@@ -310,8 +318,12 @@ async fn cmd_list(acct: &Account, json: bool) -> Result<Outcome, GsecretError> {
     Ok(Outcome::Ok)
 }
 
-async fn cmd_versions(acct: &Account, secret: &str, json: bool) -> Result<Outcome, GsecretError> {
-    let list = secrets::list_versions(&GcpClient::for_account(acct), &acct.project, secret).await?;
+async fn cmd_versions<S: SecretStore>(
+    store: &S,
+    secret: &str,
+    json: bool,
+) -> Result<Outcome, GsecretError> {
+    let list = store.list_versions(secret).await?;
     if json {
         println!(
             "{}",
@@ -326,14 +338,12 @@ async fn cmd_versions(acct: &Account, secret: &str, json: bool) -> Result<Outcom
     Ok(Outcome::Ok)
 }
 
-async fn cmd_get(acct: &Account, secret: &str, version: &str) -> Result<Outcome, GsecretError> {
-    let value = secrets::access(
-        &GcpClient::for_account(acct),
-        &acct.project,
-        secret,
-        version,
-    )
-    .await?;
+async fn cmd_get<S: SecretStore>(
+    store: &S,
+    secret: &str,
+    version: &str,
+) -> Result<Outcome, GsecretError> {
+    let value = store.access(secret, version).await?;
     let mut out = std::io::stdout().lock();
     out.write_all(value.expose())
         .and_then(|_| out.flush())
@@ -341,15 +351,14 @@ async fn cmd_get(acct: &Account, secret: &str, version: &str) -> Result<Outcome,
     Ok(Outcome::Ok)
 }
 
-async fn cmd_set(
-    acct: &Account,
+async fn cmd_set<S: SecretStore>(
+    store: &S,
     secret: &str,
     value: &SecretValue,
     keep_previous: bool,
     json: bool,
 ) -> Result<Outcome, GsecretError> {
-    let c = GcpClient::for_account(acct);
-    let out = commands::rotate(&c, &acct.project, secret, value, keep_previous).await?;
+    let out = commands::rotate(store, secret, value, keep_previous).await?;
     if json {
         println!("{}", rotate_json(&out));
     } else {

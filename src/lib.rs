@@ -9,4 +9,5 @@ pub mod error;
 pub mod gcp;
 pub mod http;
 pub mod secret;
+pub mod store;
 pub mod tui;
