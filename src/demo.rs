@@ -335,9 +335,10 @@ fn fixture() -> Vec<DemoSecret> {
             "2026-05-09T07:55:18Z",
             &[("team", "payments")],
             vec![
+                // Mid-rotation: the old webhook secret is still live
                 version(
                     1,
-                    Disabled,
+                    Enabled,
                     "2026-05-09T07:55:18Z",
                     b"whsec_demo_EXAMPLE_old\n",
                 ),
