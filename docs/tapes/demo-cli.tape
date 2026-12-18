@@ -9,7 +9,6 @@
 #
 Output docs/demo-cli.gif
 
-Require gsecret
 Require jq
 
 Set FontSize 16

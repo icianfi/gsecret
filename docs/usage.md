@@ -114,15 +114,6 @@ instead.
 
 ![A tour of the gsecret TUI on the demo project](demo-tui.gif)
 
-### The demo
-
-`gsecret demo` opens the same TUI on `acme-demo`, a made-up project with seven secrets
-that live in memory: no GCP, no gcloud, no config file, no network. Everything works,
-including editing, publishing and disabling, but only on that in-memory copy, and each
-run starts again from the same data. Every value says `EXAMPLE` or `demo`. The commands
-work the same way: `gsecret demo list`, `gsecret demo get db-password`, and so on
-([gsecret demo](commands.md#gsecret-demo)).
-
 The header names the account and the project. Below it, the secrets on the left, the
 versions of the selected secret on the right, and the value underneath, masked as
 `••••••••` until you reveal it. Each version shows its state with a symbol: `●` enabled,
@@ -150,6 +141,15 @@ pane.
 A revealed value hides itself after 30 seconds, and also with `r`, with `Esc` and when
 the selection changes. The clipboard is not cleared afterwards; the message after `y`
 says so.
+
+### The demo
+
+`gsecret demo` opens the same TUI on `acme-demo`, a made-up project with seven secrets
+that live in memory: no GCP, no gcloud, no config file, no network. Everything works,
+including editing, publishing and disabling, but only on that in-memory copy, and each
+run starts again from the same data. Every value says `EXAMPLE` or `demo`. The commands
+work the same way: `gsecret demo list`, `gsecret demo get db-password`, and so on
+([gsecret demo](commands.md#gsecret-demo)).
 
 ### The full view
 

@@ -8,7 +8,6 @@
 #
 Output docs/demo-tui.gif
 
-Require gsecret
 
 Set FontSize 16
 Set Width 1400

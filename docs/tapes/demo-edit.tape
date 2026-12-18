@@ -7,7 +7,6 @@
 #
 Output docs/demo-edit.gif
 
-Require gsecret
 Require vim
 
 Set FontSize 16
@@ -17,8 +16,9 @@ Set Padding 24
 Set TypingSpeed 70ms
 
 Hide
-# An empty config directory, and vim without any user configuration
-Type `export PATH="$PWD/target/release:$PATH" GSECRET_CONFIG_DIR="$(mktemp -d)" EDITOR="vim -Nu NONE +'set shortmess+=F'"`
+# An empty config directory, and vim without any user configuration that does
+# not print the temporary file's path when it opens it
+Type `export PATH="$PWD/target/release:$PATH" GSECRET_CONFIG_DIR="$(mktemp -d)" EDITOR="vim -Nu NONE --cmd 'set shortmess+=F'"`
 Enter
 Type "clear"
 Enter
