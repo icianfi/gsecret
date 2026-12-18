@@ -98,7 +98,7 @@ The cost is a bigger binary (about 1.4 MB more), a longer build, and a C library
 
 ## 6. The demo is a second store, not a fake server
 
-**Status:** Accepted, unreleased
+**Status:** Accepted, 0.2.0
 
 `gsecret demo` needs the real TUI and commands over made-up data. Pointing the client
 at a fake Secret Manager inside the binary would need the API URL to be changeable in
