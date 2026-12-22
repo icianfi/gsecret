@@ -6,6 +6,11 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A landing page at https://icianfi.github.io/gsecret, deployed from `site/` by the
+  Pages workflow.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

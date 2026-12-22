@@ -58,6 +58,7 @@ vhs docs/tapes/demo-cli.tape      # docs/demo-cli.gif
 ```
 
 Re-record the ones a change to the TUI or the output makes stale, in the same pull request.
+The landing page, `site/index.html`, uses the same three GIFs; merging a new one redeploys it.
 
 ## Rules that are not negotiable
 
@@ -83,7 +84,8 @@ adds a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 For maintainers.
 
 1. Move the `## [Unreleased]` entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading and
-   set `version = "X.Y.Z"` in `Cargo.toml`. Merge that through a pull request.
+   set `version = "X.Y.Z"` in `Cargo.toml` and in `site/index.html` (CI checks that they
+   match). Merge that through a pull request.
 2. Optionally, run the Release workflow by hand (`workflow_dispatch`): it builds the four
    archives as a dry run and publishes nothing.
 3. Tag the merged commit on `main` and push the tag:
