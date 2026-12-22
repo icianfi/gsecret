@@ -232,7 +232,7 @@ GitHub</a>
 <div class="tabs" role="tablist" aria-label="Install method">
 <button type="button" role="tab" aria-selected="true" aria-controls="install-cmd-box" data-cmd="curl -fsSL https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh | sh">install.sh</button>
 <button type="button" role="tab" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="cargo install --git https://github.com/icianfi/gsecret">cargo</button>
-<button type="button" role="tab" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="gh release download -R icianfi/gsecret -p '*macos-arm64*'">release binary</button>
+<button type="button" role="tab" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="gh release download -R icianfi/gsecret -p '*macos-arm64*'">macOS arm64</button>
 </div>
 <div class="cmd" id="install-cmd-box" role="tabpanel">
 <code><span class="p">$ </span><span id="install-cmd">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>icianfi/<wbr>gsecret/<wbr>main/<wbr>install.sh | sh</span></code>
@@ -355,7 +355,7 @@ GitHub</a>
 <a class="button solid" href="https://github.com/icianfi/gsecret/releases/latest">Download v<span data-gsecret-version>0.2.0</span></a>
 <a class="button" href="https://github.com/icianfi/gsecret/blob/main/docs/usage.md">Read the guide</a>
 </div>
-<p class="fine">MIT · macOS and Linux · the install script checks the checksum and the build attestation</p>
+<p class="fine">MIT · macOS and Linux · the install script checks the checksum and, with a logged-in <code>gh</code>, the build attestation</p>
 </section>
 
 </main>
