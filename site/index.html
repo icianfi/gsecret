@@ -7,7 +7,11 @@
 <meta name="description" content="Browse GCP Secret Manager secrets and their versions, reveal or copy a value, and publish a new version after a diff and a confirmation. A TUI and a CLI in one binary. No credential stored, no value in arguments, logs or errors.">
 <meta property="og:title" content="gsecret — GCP Secret Manager, from your terminal">
 <meta property="og:description" content="Browse secrets, reveal or copy a value, and publish a new version after a diff, from a TUI or a script.">
-<meta property="og:image" content="https://icianfi.github.io/gsecret/demo-edit.gif">
+<meta property="og:image" content="https://icianfi.github.io/gsecret/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The gsecret TUI asking to confirm a new version of a made-up secret, with the one changed line shown as a diff">
+<meta name="twitter:card" content="summary_large_image">
 <meta property="og:url" content="https://icianfi.github.io/gsecret/">
 <meta name="theme-color" content="#0E0E10">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 124 140'%3E%3Cpath d='M36 64V44a26 26 0 0 1 52 0v20' fill='none' stroke='%23e6edf3' stroke-width='12' stroke-linecap='round'/%3E%3Crect x='18' y='62' width='88' height='66' rx='12' fill='%23e0a526'/%3E%3Ccircle cx='62' cy='88' r='9' fill='%233b2a05'/%3E%3Crect x='58' y='92' width='8' height='20' rx='3' fill='%233b2a05'/%3E%3C/svg%3E">
@@ -230,11 +234,11 @@ GitHub</a>
 <p class="lead">Browse secrets and their versions, reveal or copy a value, and publish a new version after a diff and a yes.</p>
 <div class="install">
 <div class="tabs" role="tablist" aria-label="Install method">
-<button type="button" role="tab" aria-selected="true" aria-controls="install-cmd-box" data-cmd="curl -fsSL https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh | sh">install.sh</button>
-<button type="button" role="tab" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="cargo install --git https://github.com/icianfi/gsecret">cargo</button>
-<button type="button" role="tab" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="gh release download -R icianfi/gsecret -p '*macos-arm64*'">macOS arm64</button>
+<button type="button" role="tab" id="tab-sh" aria-selected="true" aria-controls="install-cmd-box" data-cmd="curl -fsSL https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh | sh">install.sh</button>
+<button type="button" role="tab" id="tab-cargo" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="cargo install --git https://github.com/icianfi/gsecret">cargo</button>
+<button type="button" role="tab" id="tab-bin" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="gh release download -R icianfi/gsecret -p '*macos-arm64*'">macOS arm64</button>
 </div>
-<div class="cmd" id="install-cmd-box" role="tabpanel">
+<div class="cmd" id="install-cmd-box" role="tabpanel" aria-labelledby="tab-sh">
 <code><span class="p">$ </span><span id="install-cmd">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>icianfi/<wbr>gsecret/<wbr>main/<wbr>install.sh | sh</span></code>
 <button type="button" id="copy" aria-label="Copy install command" title="Copy"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
 </div>
@@ -256,7 +260,7 @@ GitHub</a>
 <div class="wrap">
 <div class="n"><span class="big c-gold">0</span><span class="label">credentials stored by gsecret</span></div>
 <div class="n"><span class="big c-green">0</span><span class="label">values in arguments, logs or errors</span></div>
-<div class="n"><span class="big c-cyan">1</span><span class="label">enabled version after a publish</span></div>
+<div class="n"><span class="big c-cyan">1</span><span class="label">enabled version after a publish, by default</span></div>
 <div class="n"><span class="big c-blue">4</span><span class="label">builds: macOS and Linux, arm64 and x86-64</span></div>
 </div>
 </section>
@@ -289,7 +293,7 @@ GitHub</a>
 <div class="col">
 <span class="kicker c-blue">CLI</span>
 <h2 class="h2" id="cli-title">Four commands <span class="c-blue">for scripts.</span></h2>
-<p class="body">The value goes in on stdin and comes out byte for byte. Never as an argument.</p>
+<p class="body">The value goes in on stdin or from a file and comes out byte for byte. Never as an argument.</p>
 <dl class="modes">
 <div><dt class="c-blue">LIST</dt><dd>gsecret list</dd><button type="button" class="copy-sm" data-copy-for="gsecret list">Copy</button></div>
 <div><dt class="c-blue">VERSIONS</dt><dd>gsecret versions db-pass --json</dd><button type="button" class="copy-sm" data-copy-for="gsecret versions db-pass --json">Copy</button></div>
@@ -313,15 +317,15 @@ GitHub</a>
 <div class="snippet">
 <pre class="code"><span class="c"># 1 · install, or first try it on made-up secrets</span>
 <span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh | sh
-<span class="prompt">$</span> gsecret demo
-
+<span class="nocopy"><span class="prompt">$</span> gsecret demo
+</span>
 <span class="c"># 2 · add an account</span>
 <span class="prompt">$</span> gsecret account add dev --configuration dev --project my-project-dev
 
-<span class="c"># 3 · open the TUI, or script it</span>
+<span class="nocopy"><span class="c"># 3 · open the TUI, or script it</span>
 <span class="prompt">$</span> gsecret
-<span class="prompt">$</span> gsecret versions db-pass</pre>
-<button type="button" class="copy-sm" data-copy-for="the quick start commands">Copy</button>
+<span class="prompt">$</span> gsecret versions db-pass</span></pre>
+<button type="button" class="copy-sm" data-copy-for="the install and account commands">Copy</button>
 </div>
 </section>
 
@@ -405,11 +409,13 @@ function tablist(list, onPick) {
 
 (function () {
   var cmd = document.getElementById('install-cmd');
+  var panel = document.getElementById('install-cmd-box');
   var copy = document.getElementById('copy');
   var tabs = document.querySelectorAll('.install [role="tab"]');
   tablist(document.querySelector('.install [role="tablist"]'), function (i) {
     // A <wbr> after each slash lets a narrow screen break the URL at a path
     // segment; textContent, which the copy button reads, is unchanged.
+    panel.setAttribute('aria-labelledby', tabs[i].id);
     cmd.textContent = '';
     tabs[i].dataset.cmd.split('/').forEach(function (part, n) {
       if (n) { cmd.appendChild(document.createTextNode('/')); if (part) { cmd.appendChild(document.createElement('wbr')); } }
@@ -438,15 +444,15 @@ function tablist(list, onPick) {
   });
 })();
 
-// Copy buttons: a code block copies its commands (comments and the "$ " prompt
-// left out), a command row copies its command
+// Copy buttons: a code block copies its commands (comments, the "$ " prompt and
+// .nocopy lines, which open the TUI, left out), a command row copies its command
 (function () {
   function text(btn) {
     var box = btn.parentNode;
     var pre = box.querySelector('pre');
     if (!pre) { return box.querySelector('dd').textContent; }
     var clone = pre.cloneNode(true);
-    Array.prototype.forEach.call(clone.querySelectorAll('.c'), function (n) { n.remove(); });
+    Array.prototype.forEach.call(clone.querySelectorAll('.c, .nocopy'), function (n) { n.remove(); });
     return clone.textContent.replace(/^\$ /gm, '').replace(/\n{2,}/g, '\n').trim();
   }
   Array.prototype.forEach.call(document.querySelectorAll('.copy-sm'), function (btn) {
@@ -455,7 +461,11 @@ function tablist(list, onPick) {
       if (!navigator.clipboard) { return; }
       navigator.clipboard.writeText(text(btn)).then(function () {
         btn.textContent = 'Copied';
-        setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+        btn.setAttribute('aria-label', 'Copied');
+        setTimeout(function () {
+          btn.textContent = 'Copy';
+          btn.setAttribute('aria-label', 'Copy ' + btn.dataset.copyFor);
+        }, 1600);
       }, function () {});
     });
   });

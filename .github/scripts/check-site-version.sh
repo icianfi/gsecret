@@ -17,18 +17,27 @@ if [ -z "$cargo" ]; then
     exit 1
 fi
 
-# Every version on the page sits in a <span data-gsecret-version>…</span>
-found=$(grep -o 'data-gsecret-version>[^<]*<' "$site" | sed 's/^data-gsecret-version>//; s/<$//') || true
+# Every version on the page sits in an element with a data-gsecret-version
+# attribute, wherever the attribute falls in the tag. One line per marker: "="
+# and its text, so an empty marker still leaves a line
+found=$(grep -o '<[^>]*[[:space:]]data-gsecret-version\([[:space:]=][^>]*\)\{0,1\}>[^<]*' "$site" \
+    | sed 's/^<[^>]*>/=/') || true
 if [ -z "$found" ]; then
     echo "error: no data-gsecret-version marker in $site" >&2
     exit 1
 fi
 
 status=0
-for v in $found; do
-    if [ "$v" != "$cargo" ]; then
+while IFS= read -r v; do
+    v=${v#=}
+    if [ -z "$v" ]; then
+        echo "error: $site has an empty data-gsecret-version marker" >&2
+        status=1
+    elif [ "$v" != "$cargo" ]; then
         echo "error: $site shows version $v, Cargo.toml has $cargo" >&2
         status=1
     fi
-done
+done <<EOF
+$found
+EOF
 exit "$status"
