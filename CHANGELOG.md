@@ -11,6 +11,11 @@ Notable changes per release. The format follows
 - A landing page at https://icianfi.github.io/gsecret, deployed from `site/` by the
   Pages workflow.
 
+### Fixed
+
+- A value revealed in the TUI stayed on screen after its version was disabled, with `x`
+  or by a publish. It is now hidden as soon as its version is no longer ENABLED.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

@@ -396,6 +396,16 @@ impl App {
             self.version_sel = 0;
             self.hide();
         }
+        // A value stays on screen only while its version is still ENABLED:
+        // after `x`, or a publish that disabled it, it is no longer the
+        // secret's value
+        let stale = self.revealed.as_ref().is_some_and(|r| {
+            !v.iter()
+                .any(|m| m.number == r.number && m.state == VersionState::Enabled)
+        });
+        if stale {
+            self.hide();
+        }
         self.version_sel = self.version_sel.min(v.len().saturating_sub(1));
         self.versions = Some((secret.to_string(), v));
         self.pane = Pane::Versions;
@@ -770,6 +780,49 @@ mod tests {
         assert!(app.revealed().is_some());
         app.on_tick(t0 + Duration::from_secs(31));
         assert!(app.revealed().is_none());
+    }
+
+    #[test]
+    fn disabling_the_revealed_version_hides_it() {
+        let mut app = app_with_versions();
+        app.on_key(key('r'));
+        app.set_revealed(SecretValue::new(b"hunter2".to_vec()), Instant::now());
+        // What the versions look like after `x` on version 3, or after a
+        // publish that disabled it
+        app.set_versions(
+            "s",
+            vec![
+                ver(3, VersionState::Disabled),
+                ver(2, VersionState::Enabled),
+                ver(1, VersionState::Disabled),
+            ],
+        );
+        assert!(app.revealed().is_none());
+    }
+
+    #[test]
+    fn a_revealed_version_that_is_gone_is_hidden() {
+        let mut app = app_with_versions();
+        app.on_key(key('r'));
+        app.set_revealed(SecretValue::new(b"hunter2".to_vec()), Instant::now());
+        app.set_versions("s", vec![ver(2, VersionState::Enabled)]);
+        assert!(app.revealed().is_none());
+    }
+
+    #[test]
+    fn reloading_keeps_a_revealed_version_that_is_still_enabled() {
+        let mut app = app_with_versions();
+        app.on_key(key('r'));
+        app.set_revealed(SecretValue::new(b"hunter2".to_vec()), Instant::now());
+        app.set_versions(
+            "s",
+            vec![
+                ver(3, VersionState::Enabled),
+                ver(2, VersionState::Disabled),
+                ver(1, VersionState::Disabled),
+            ],
+        );
+        assert!(app.revealed().is_some());
     }
 
     #[test]
