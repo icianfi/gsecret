@@ -59,6 +59,13 @@ vhs docs/tapes/demo-cli.tape      # docs/demo-cli.gif
 
 Re-record the ones a change to the TUI or the output makes stale, in the same pull request.
 The landing page, `site/index.html`, uses the same three GIFs; merging a new one redeploys it.
+Its link preview, `site/og.png`, is the confirm dialog from `demo-edit.gif` (at 18 s) at
+1200×630; regenerate it when that GIF changes:
+
+```sh
+ffmpeg -ss 18 -i docs/demo-edit.gif -frames:v 1 \
+  -vf "scale=1102:630:flags=lanczos,pad=1200:630:49:0:color=0x171717" -y site/og.png
+```
 
 ## Rules that are not negotiable
 
