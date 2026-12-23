@@ -81,13 +81,12 @@ The cost is that `cargo test --release` cannot run the integration tests.
 
 **Status:** Accepted, 0.1.0
 
-gsecret started with rustls on *ring*, the smaller provider (gtunnel made the same
-choice). rustls 0.23.48 deprecated *ring*'s provider because it has no post-quantum key
-exchange. For gsecret that matters more than for most clients: what travels over the
-connection is the value of secrets, which often live for years. Traffic recorded today
-could be decrypted once a large enough quantum computer exists ("harvest now, decrypt
-later"); a post-quantum key exchange closes that door. The access token, by contrast,
-expires within the hour.
+gsecret started with rustls on *ring*, the smaller provider. rustls 0.23.48 deprecated
+*ring*'s provider because it has no post-quantum key exchange. For gsecret that matters
+more than for most clients: what travels over the connection is the value of secrets,
+which often live for years. Traffic recorded today could be decrypted once a large
+enough quantum computer exists ("harvest now, decrypt later"); a post-quantum key
+exchange closes that door. The access token, by contrast, expires within the hour.
 
 The client installs the `aws-lc-rs` provider (`src/http.rs`), whose key exchange tries
 X25519MLKEM768 first, and a test checks that order. `secretmanager.googleapis.com`
