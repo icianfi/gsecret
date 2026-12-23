@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gsecret — GCP Secret Manager, from your terminal</title>
+<meta name="description" content="Browse GCP Secret Manager secrets and their versions, reveal or copy a value, and publish a new version after a diff and a confirmation. A TUI and a CLI in one binary. No credential stored, no value in arguments, logs or errors.">
+<meta property="og:title" content="gsecret — GCP Secret Manager, from your terminal">
+<meta property="og:description" content="Browse secrets, reveal or copy a value, and publish a new version after a diff, from a TUI or a script.">
+<meta property="og:image" content="https://icianfi.github.io/gsecret/demo-edit.gif">
+<meta property="og:url" content="https://icianfi.github.io/gsecret/">
+<meta name="theme-color" content="#0E0E10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 124 140'%3E%3Cpath d='M36 64V44a26 26 0 0 1 52 0v20' fill='none' stroke='%23e6edf3' stroke-width='12' stroke-linecap='round'/%3E%3Crect x='18' y='62' width='88' height='66' rx='12' fill='%23e0a526'/%3E%3Ccircle cx='62' cy='88' r='9' fill='%233b2a05'/%3E%3Crect x='58' y='92' width='8' height='20' rx='3' fill='%233b2a05'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700;800&amp;display=swap" rel="stylesheet">
+<style>
+:root {
+  --ground: #0E0E10;
+  --surface: #121215;
+  --raised: #16161A;
+  --line: #26262C;
+  --line-soft: #1E1E23;
+  --line-strong: #3F3F46;
+  --text: #F4F4F5;
+  --muted: #A1A1AA;
+  --dim: #8B8B94;
+  --gold: #E0A526;
+  --cyan: #4DD0E1;
+  --blue: #8AB4F8;
+  --green: #81C995;
+  --mono: 'JetBrains Mono', Menlo, monospace;
+  --sans: Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body { margin: 0; background: var(--ground); color: var(--text); font-family: var(--sans); font-size: 16px; line-height: 1.55; }
+a { color: var(--gold); }
+a:hover { color: #F2C966; }
+img { max-width: 100%; }
+button { font: inherit; }
+code, pre { font-family: var(--mono); }
+code { color: var(--text); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.wrap { max-width: 1120px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+.kicker { font-family: var(--mono); font-size: 13px; letter-spacing: 2px; }
+.h2 { margin: 0; font-family: var(--mono); font-weight: 800; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+.body { margin: 0; max-width: 480px; font-size: 17px; color: var(--muted); text-wrap: pretty; }
+.c-gold { color: var(--gold); }
+.c-cyan { color: var(--cyan); }
+.c-blue { color: var(--blue); }
+.c-green { color: var(--green); }
+.col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* header */
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-top: 16px; padding-bottom: 16px; }
+.brand { display: flex; align-items: center; min-height: 44px; }
+.brand svg { display: block; height: min(48px, 11vw); width: auto; }
+.nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.nav a.github { position: relative; display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; gap: 6px; border-radius: 8px; background: var(--text); color: var(--ground); text-decoration: none; font-size: 13px; font-weight: 600; }
+/* the visible button is 34px tall; the pseudo-element keeps its hit area at 44px */
+.nav a.github::after { content: ""; position: absolute; inset: -5px; }
+.nav a.github svg { width: 14px; height: 14px; }
+.nav a.github:hover { background: #fff; color: var(--ground); }
+
+/* two-column rows: text 5fr, media 7fr; .flip swaps the sides on wide screens */
+.row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: center; }
+@media (min-width: 961px) {
+  .flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .flip > :first-child { order: 2; }
+}
+.section { padding-top: 72px; }
+
+/* hero */
+.hero { padding-top: 48px; padding-bottom: 72px; display: flex; flex-direction: column; gap: 36px; background: radial-gradient(60% 70% at 85% 55%, rgba(224, 165, 38, 0.10), transparent 70%); }
+.hero .head { display: flex; flex-direction: column; gap: 18px; }
+.hero .kicker { display: inline-flex; align-items: center; gap: 10px; color: var(--gold); }
+.hero .kicker::before { content: ""; width: 24px; height: 2px; background: var(--gold); }
+.hero h1 { margin: 0; font-family: var(--mono); font-weight: 800; font-size: clamp(32px, 4.8vw, 56px); line-height: 1.04; letter-spacing: -0.03em; text-wrap: balance; }
+.hero .copy { gap: 22px; }
+.hero .lead { margin: 0; max-width: 460px; font-size: 20px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.install { display: flex; flex-direction: column; gap: 10px; }
+.tabs { display: none; gap: 4px; align-self: flex-start; flex-wrap: wrap; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+.js .tabs { display: flex; }
+.tabs button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-family: var(--mono); font-size: 13px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--line); color: var(--text); }
+.cmd { position: relative; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 16px 62px 16px 18px; min-height: 68px; }
+.cmd code { display: block; min-width: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
+.cmd .p, .prompt { color: var(--gold); }
+.cmd button { display: none; position: absolute; top: 11px; right: 11px; width: 44px; height: 44px; padding: 0; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.js .cmd button { display: inline-flex; }
+.cmd button:hover { color: var(--text); border-color: var(--dim); }
+.cmd button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cmd button .ok { display: none; }
+.cmd button[data-copied] { color: var(--green); }
+.cmd button[data-copied] .ic { display: none; }
+.cmd button[data-copied] .ok { display: block; }
+.try { margin: 0; font-size: 15px; color: var(--muted); }
+.try code { color: var(--gold); }
+.surfaces { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-left: -12px; font-family: var(--mono); font-size: 13px; font-weight: 700; }
+.surfaces a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--text); text-decoration: none; }
+.surfaces a::before { content: "●"; margin-right: 8px; color: var(--dot); }
+
+/* terminal frame around a GIF */
+.frame { margin: 0; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.frame.glow { box-shadow: 0 40px 100px -30px rgba(224, 165, 38, 0.22); }
+.frame.tui { box-shadow: 0 40px 100px -40px rgba(77, 208, 225, 0.18); }
+.frame.cli { box-shadow: 0 40px 100px -40px rgba(138, 180, 248, 0.18); }
+.frame .bar2 { display: flex; align-items: center; gap: 7px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
+.frame .bar2 i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+.frame .bar2 span { margin-left: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.frame img { display: block; width: 100%; height: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; border-top: 1px solid var(--line-soft); }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--muted); }
+.chip i { width: 6px; height: 6px; border-radius: 50%; }
+
+/* numbers strip */
+.numbers { border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); background: var(--surface); }
+.numbers .wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.numbers .n { padding: 24px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.numbers .n:first-child { padding-left: 0; border-left: 0; }
+.numbers .n:last-child { padding-right: 0; }
+.big { font-family: var(--mono); font-weight: 800; font-size: 48px; line-height: 1; }
+.numbers .label { font-size: 14px; color: var(--muted); }
+
+/* keys and commands */
+.keys { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.keys li { display: flex; align-items: baseline; gap: 14px; color: var(--muted); font-size: 15px; }
+.keys kbd { flex: none; min-width: 64px; padding: 3px 10px; text-align: center; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; font-family: var(--mono); font-size: 13px; color: var(--text); }
+.modes { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.modes div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: stretch; }
+.modes dt { grid-column: 1 / -1; font-family: var(--mono); font-size: 12px; letter-spacing: 1px; }
+.modes dd { margin: 0; min-width: 0; display: flex; align-items: center; padding: 6px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; font-family: var(--mono); font-size: 13px; }
+.modes dd::before { content: "$"; margin-right: 10px; color: var(--gold); }
+.small { font-size: 15px; }
+
+/* code panels */
+.snippet { position: relative; min-width: 0; display: flex; }
+.snippet > .code { flex: 1; min-width: 0; padding-right: 80px; }
+.copy-sm { display: none; align-items: center; justify-content: center; position: relative; min-width: 56px; min-height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); color: var(--muted); font-family: var(--sans); font-weight: 600; font-size: 12px; cursor: pointer; }
+/* the visible button is 32px tall; the pseudo-element brings its hit area to 44px */
+.copy-sm::after { content: ""; position: absolute; inset: -6px; }
+.copy-sm:hover { color: var(--text); border-color: var(--dim); }
+.js .copy-sm { display: inline-flex; }
+.snippet .copy-sm { position: absolute; top: 10px; right: 10px; }
+.code { margin: 0; min-width: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; font-size: 14px; line-height: 1.75; color: var(--text); background: var(--surface); }
+.code .c { color: var(--dim); }
+
+/* why */
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; }
+.three h3 { margin: 0; font-family: var(--mono); font-size: clamp(24px, 2.8vw, 32px); font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; }
+.three .rule { height: 2px; background: var(--line); }
+
+/* close */
+.close { padding-top: 88px; padding-bottom: 72px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.close .h2 { font-size: clamp(36px, 4.4vw, 56px); line-height: 1.05; letter-spacing: -0.03em; }
+.close .oneline { max-width: 100%; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 22px; font-size: 14px; white-space: nowrap; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 10px; border: 1px solid var(--line-strong); color: var(--text); text-decoration: none; font-weight: 600; }
+.button:hover { color: var(--text); border-color: var(--dim); }
+.button.solid { background: var(--text); border-color: var(--text); color: var(--ground); }
+.button.solid:hover { background: #fff; color: var(--ground); }
+.fine { margin: 0; font-size: 14px; color: var(--dim); }
+
+footer { border-top: 1px solid var(--line-soft); }
+footer .wrap { padding-top: 16px; padding-bottom: 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 24px; font-size: 14px; color: var(--dim); }
+footer .mono { font-family: var(--mono); }
+footer nav { display: flex; flex-wrap: wrap; }
+footer a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--muted); text-decoration: none; }
+footer a:hover { color: var(--text); }
+
+@media (max-width: 960px) {
+  .row { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .section { padding-top: clamp(56px, 10vw, 72px); }
+  .three { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .numbers .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .numbers .n { border-left: 0; padding: 20px 16px 20px 0; }
+  .numbers .n:nth-child(even) { border-left: 1px solid var(--line); padding-left: 20px; padding-right: 0; }
+  .numbers .n:nth-child(n+3) { border-top: 1px solid var(--line-soft); }
+}
+@media (max-width: 520px) {
+  .numbers .n { padding-top: 16px; padding-bottom: 16px; }
+  .numbers .n:nth-child(even) { padding-left: 16px; }
+  .big { font-size: 36px; }
+  .actions .button { flex: 1 1 100%; justify-content: center; }
+  .code { padding: 14px; padding-right: 72px; font-size: 13px; }
+  .code, .close .oneline { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .modes dd { font-size: 12px; }
+  .modes dd::before { display: none; }
+  .chips { padding: 12px; }
+  .chip { font-size: 12px; padding: 4px 10px; }
+  .tabs button { padding: 0 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+
+<header class="wrap bar">
+<a class="brand" href="#top" aria-label="gsecret home">
+<!-- docs/logo.svg with fixed light ink: as an <img> its colour-scheme query
+     follows the OS, not this dark page -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140" width="520" height="140" role="img" aria-label="gsecret">
+<path d="M36 64 V44 a26 26 0 0 1 52 0 V64" fill="none" stroke="#e6edf3" stroke-width="12" stroke-linecap="round"/>
+<rect x="18" y="62" width="88" height="66" rx="12" fill="#e0a526"/>
+<circle cx="62" cy="88" r="9" fill="#3b2a05"/>
+<rect x="58" y="92" width="8" height="20" rx="3" fill="#3b2a05"/>
+<text x="130" y="114" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-weight="700" font-size="76" letter-spacing="-2"><tspan fill="#e0a526">›</tspan><tspan fill="#e6edf3">gsecret</tspan></text>
+</svg>
+</a>
+<nav class="nav" aria-label="Project">
+<a class="github" href="https://github.com/icianfi/gsecret">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"></polygon></svg>
+GitHub</a>
+</nav>
+</header>
+
+<main id="top">
+
+<section class="wrap hero" aria-labelledby="title">
+<div class="head">
+<span class="kicker">TUI AND CLI</span>
+<h1 id="title">GCP Secret Manager, <span class="c-gold">from your terminal.</span></h1>
+</div>
+<div class="row">
+<div class="col copy">
+<p class="lead">Browse secrets and their versions, reveal or copy a value, and publish a new version after a diff and a yes.</p>
+<div class="install">
+<div class="tabs" role="tablist" aria-label="Install method">
+<button type="button" role="tab" aria-selected="true" aria-controls="install-cmd-box" data-cmd="curl -fsSL https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh | sh">install.sh</button>
+<button type="button" role="tab" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="cargo install --git https://github.com/icianfi/gsecret">cargo</button>
+<button type="button" role="tab" aria-selected="false" aria-controls="install-cmd-box" tabindex="-1" data-cmd="gh release download -R icianfi/gsecret -p '*macos-arm64*'">macOS arm64</button>
+</div>
+<div class="cmd" id="install-cmd-box" role="tabpanel">
+<code><span class="p">$ </span><span id="install-cmd">curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>icianfi/<wbr>gsecret/<wbr>main/<wbr>install.sh | sh</span></code>
+<button type="button" id="copy" aria-label="Copy install command" title="Copy"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><svg class="ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
+</div>
+</div>
+<p class="try">Or try it first: <code>gsecret demo</code>. Made-up secrets, no GCP, no login.</p>
+<nav class="surfaces" aria-label="Surfaces">
+<a href="#tui" style="--dot: var(--cyan)">TUI</a>
+<a href="#cli" style="--dot: var(--blue)">CLI</a>
+</nav>
+</div>
+<figure class="frame glow">
+<div class="bar2" aria-hidden="true"><i></i><i></i><i></i><span>gsecret demo · edit a secret</span></div>
+<img src="demo-edit.gif" alt="A terminal recording of the gsecret TUI on made-up secrets: a value is edited in vim, the diff shows one changed line, and after confirming, a new version is published and the old one disabled, animated" width="1400" height="800" fetchpriority="high">
+</figure>
+</div>
+</section>
+
+<section class="numbers" aria-label="By the numbers">
+<div class="wrap">
+<div class="n"><span class="big c-gold">0</span><span class="label">credentials stored by gsecret</span></div>
+<div class="n"><span class="big c-green">0</span><span class="label">values in arguments, logs or errors</span></div>
+<div class="n"><span class="big c-cyan">1</span><span class="label">enabled version after a publish</span></div>
+<div class="n"><span class="big c-blue">4</span><span class="label">builds: macOS and Linux, arm64 and x86-64</span></div>
+</div>
+</section>
+
+<section class="wrap section row flip" id="tui" aria-labelledby="tui-title">
+<div class="col">
+<span class="kicker c-cyan">TUI</span>
+<h2 class="h2" id="tui-title">Every secret, <span class="c-cyan">masked until you ask.</span></h2>
+<p class="body">Secrets on the left, versions on the right, the value below. The footer lists only the keys that do something right now.</p>
+<ul class="keys">
+<li><kbd>Enter</kbd><span>load a secret's versions</span></li>
+<li><kbd>r</kbd><span>reveal the value; it hides itself after 30 s</span></li>
+<li><kbd>v</kbd><span>full screen, with scrolling and search</span></li>
+<li><kbd>y</kbd><span>copy it to the clipboard</span></li>
+<li><kbd>e</kbd><span>edit it in <code>$EDITOR</code>, see the diff, confirm</span></li>
+</ul>
+</div>
+<figure class="frame tui">
+<div class="bar2" aria-hidden="true"><i></i><i></i><i></i><span>gsecret demo · the TUI</span></div>
+<img src="demo-tui.gif" alt="A terminal recording of the gsecret TUI on made-up secrets: searching the list, revealing and copying a value, disabling an old version, and searching inside a value shown full screen, animated" width="1400" height="800" loading="lazy">
+<div class="chips">
+<span class="chip"><i style="background: var(--cyan)"></i>Masked by default</span>
+<span class="chip"><i style="background: var(--gold)"></i>Hidden again after 30 s</span>
+<span class="chip"><i style="background: var(--green)"></i>A diff before every publish</span>
+</div>
+</figure>
+</section>
+
+<section class="wrap section row" id="cli" aria-labelledby="cli-title">
+<div class="col">
+<span class="kicker c-blue">CLI</span>
+<h2 class="h2" id="cli-title">Four commands <span class="c-blue">for scripts.</span></h2>
+<p class="body">The value goes in on stdin and comes out byte for byte. Never as an argument.</p>
+<dl class="modes">
+<div><dt class="c-blue">LIST</dt><dd>gsecret list</dd><button type="button" class="copy-sm" data-copy-for="gsecret list">Copy</button></div>
+<div><dt class="c-blue">VERSIONS</dt><dd>gsecret versions db-pass --json</dd><button type="button" class="copy-sm" data-copy-for="gsecret versions db-pass --json">Copy</button></div>
+<div><dt class="c-green">GET</dt><dd>DB_PASS=$(gsecret get db-pass)</dd><button type="button" class="copy-sm" data-copy-for="DB_PASS=$(gsecret get db-pass)">Copy</button></div>
+<div><dt class="c-gold">SET</dt><dd>gsecret set db-pass --from-file pass.txt</dd><button type="button" class="copy-sm" data-copy-for="gsecret set db-pass --from-file pass.txt">Copy</button></div>
+</dl>
+<p class="body small">Exit code 0, 1 or 2, and <code>--json</code> with a stable error <code>kind</code>: <a href="https://github.com/icianfi/gsecret/blob/main/docs/commands.md">every command and flag</a>.</p>
+</div>
+<figure class="frame cli">
+<div class="bar2" aria-hidden="true"><i></i><i></i><i></i><span>gsecret demo · the CLI</span></div>
+<img src="demo-cli.gif" alt="A terminal recording of the gsecret CLI on made-up secrets: listing the secrets, as JSON through jq, showing a secret's versions, reading a value and publishing a new version from stdin, animated" width="1400" height="800" loading="lazy">
+</figure>
+</section>
+
+<section class="wrap section row flip" id="start" aria-labelledby="start-title">
+<div class="col">
+<span class="kicker c-gold">QUICK START</span>
+<h2 class="h2" id="start-title">Install, add an account, <span class="c-gold">open it.</span></h2>
+<p class="body">Needs macOS or Linux and a logged-in <code>gcloud</code>. An account is a name for a gcloud configuration and a project.</p>
+</div>
+<div class="snippet">
+<pre class="code"><span class="c"># 1 · install, or first try it on made-up secrets</span>
+<span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh | sh
+<span class="prompt">$</span> gsecret demo
+
+<span class="c"># 2 · add an account</span>
+<span class="prompt">$</span> gsecret account add dev --configuration dev --project my-project-dev
+
+<span class="c"># 3 · open the TUI, or script it</span>
+<span class="prompt">$</span> gsecret
+<span class="prompt">$</span> gsecret versions db-pass</pre>
+<button type="button" class="copy-sm" data-copy-for="the quick start commands">Copy</button>
+</div>
+</section>
+
+<section class="wrap section" id="why" aria-labelledby="why-title">
+<div class="col" style="gap: 28px">
+<span class="kicker c-gold" id="why-title">WHY GSECRET</span>
+<div class="three">
+<div class="col" style="gap: 16px">
+<h3>Nothing<br><span class="c-gold">stored.</span></h3>
+<span class="rule"></span>
+<p class="body">Every token comes from <code>gcloud auth print-access-token</code> on the spot, per account.</p>
+</div>
+<div class="col" style="gap: 16px">
+<h3>Nothing<br><span class="c-green">leaked.</span></h3>
+<span class="rule"></span>
+<p class="body">A value never reaches an argument, a log, an error or <code>--json</code>. In memory it is zeroed when dropped.</p>
+</div>
+<div class="col" style="gap: 16px">
+<h3>Nothing<br><span class="c-cyan">silent.</span></h3>
+<span class="rule"></span>
+<p class="body">The TUI shows the changed lines and how many versions it will disable before you confirm.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="wrap close" id="install" aria-labelledby="install-title">
+<h2 class="h2" id="install-title">Your secrets, <span class="c-gold">one keystroke away.</span></h2>
+<code class="oneline"><span class="prompt">$ </span>curl -fsSL https://raw.githubusercontent.com/icianfi/gsecret/main/install.sh | sh</code>
+<div class="actions">
+<a class="button solid" href="https://github.com/icianfi/gsecret/releases/latest">Download v<span data-gsecret-version>0.2.0</span></a>
+<a class="button" href="https://github.com/icianfi/gsecret/blob/main/docs/usage.md">Read the guide</a>
+</div>
+<p class="fine">MIT · macOS and Linux · the install script checks the checksum and, with a logged-in <code>gh</code>, the build attestation</p>
+</section>
+
+</main>
+
+<footer>
+<div class="wrap">
+<span class="mono">gsecret v<span data-gsecret-version>0.2.0</span> · MIT licensed · written in Rust</span>
+<nav aria-label="Footer">
+<a href="https://github.com/icianfi/gsecret">GitHub</a>
+<a href="https://github.com/icianfi/gsecret/blob/main/LICENSE">License</a>
+<a href="https://github.com/icianfi/gsecret/blob/main/docs/commands.md">Commands</a>
+<a href="https://github.com/icianfi/gsecret/blob/main/docs/troubleshooting.md">Troubleshooting</a>
+<a href="https://github.com/icianfi/gsecret/blob/main/SECURITY.md">Security</a>
+</nav>
+</div>
+</footer>
+
+<script>
+document.documentElement.classList.add('js');
+
+// One tablist pattern: click or arrow keys pick a tab, only the selected tab
+// is in the tab order, and onPick says what the choice shows
+function tablist(list, onPick) {
+  var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+  function pick(i, focus) {
+    tabs.forEach(function (t, k) {
+      t.setAttribute('aria-selected', k === i ? 'true' : 'false');
+      t.tabIndex = k === i ? 0 : -1;
+    });
+    if (focus) { tabs[i].focus(); }
+    onPick(i);
+  }
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener('click', function () { pick(i, false); });
+    tab.addEventListener('keydown', function (e) {
+      var n = tabs.length;
+      var to = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { to = (i + 1) % n; }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { to = (i + n - 1) % n; }
+      if (e.key === 'Home') { to = 0; }
+      if (e.key === 'End') { to = n - 1; }
+      if (to !== null) { e.preventDefault(); pick(to, true); }
+    });
+  });
+  return pick;
+}
+
+(function () {
+  var cmd = document.getElementById('install-cmd');
+  var copy = document.getElementById('copy');
+  var tabs = document.querySelectorAll('.install [role="tab"]');
+  tablist(document.querySelector('.install [role="tablist"]'), function (i) {
+    // A <wbr> after each slash lets a narrow screen break the URL at a path
+    // segment; textContent, which the copy button reads, is unchanged.
+    cmd.textContent = '';
+    tabs[i].dataset.cmd.split('/').forEach(function (part, n) {
+      if (n) { cmd.appendChild(document.createTextNode('/')); if (part) { cmd.appendChild(document.createElement('wbr')); } }
+      cmd.appendChild(document.createTextNode(part));
+    });
+    reset();
+  });
+  var timer;
+  function reset() {
+    clearTimeout(timer);
+    copy.removeAttribute('data-copied');
+    copy.title = 'Copy';
+    copy.setAttribute('aria-label', 'Copy install command');
+  }
+  copy.addEventListener('click', function () {
+    var done = function () {
+      copy.setAttribute('data-copied', '');
+      copy.title = 'Copied';
+      copy.setAttribute('aria-label', 'Copied');
+      clearTimeout(timer);
+      timer = setTimeout(reset, 1600);
+    };
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(cmd.textContent).then(done, function () {});
+    }
+  });
+})();
+
+// Copy buttons: a code block copies its commands (comments and the "$ " prompt
+// left out), a command row copies its command
+(function () {
+  function text(btn) {
+    var box = btn.parentNode;
+    var pre = box.querySelector('pre');
+    if (!pre) { return box.querySelector('dd').textContent; }
+    var clone = pre.cloneNode(true);
+    Array.prototype.forEach.call(clone.querySelectorAll('.c'), function (n) { n.remove(); });
+    return clone.textContent.replace(/^\$ /gm, '').replace(/\n{2,}/g, '\n').trim();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.copy-sm'), function (btn) {
+    btn.setAttribute('aria-label', 'Copy ' + btn.dataset.copyFor);
+    btn.addEventListener('click', function () {
+      if (!navigator.clipboard) { return; }
+      navigator.clipboard.writeText(text(btn)).then(function () {
+        btn.textContent = 'Copied';
+        setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+      }, function () {});
+    });
+  });
+})();
+</script>
+</body>
+</html>

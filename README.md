@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg" alt="Platform: macOS and Linux">
 </p>
 
+<p align="center"><a href="https://icianfi.github.io/gsecret">icianfi.github.io/gsecret</a></p>
+
 <p align="center">
   <img src="docs/demo-edit.gif" alt="Editing a secret in the gsecret TUI: one changed line in the diff, confirmed, published as a new version while the old one is disabled" width="820">
 </p>
