@@ -111,7 +111,16 @@ pub struct App {
     viewport: (u16, u16),
     /// A one-line message in the footer (loading, copied, ...).
     pub status: Option<String>,
+    /// A newer release, shown in the header.
+    pub update: Option<crate::update::Notice>,
+    /// Where the notice is read from; the demo has none.
+    notice_source: Option<fn() -> Option<crate::update::Notice>>,
+    notice_read_at: Option<Instant>,
 }
+
+/// How often the TUI re-reads the cached release answer, so a check that
+/// finishes while it is open shows up without a restart.
+const NOTICE_EVERY: Duration = Duration::from_secs(60);
 
 impl App {
     pub fn new(account: String, project: String) -> Self {
@@ -131,7 +140,16 @@ impl App {
             view_after_reveal: false,
             viewport: (80, 24),
             status: None,
+            update: None,
+            notice_source: None,
+            notice_read_at: None,
         }
+    }
+
+    /// Reads the notice from `source` on the next tick and once a minute after.
+    pub fn set_notice_source(&mut self, source: fn() -> Option<crate::update::Notice>) {
+        self.notice_source = Some(source);
+        self.notice_read_at = None;
     }
 
     pub fn set_viewport(&mut self, width: u16, height: u16) {
@@ -379,6 +397,14 @@ impl App {
             && now.saturating_duration_since(r.at) >= REVEAL_FOR
         {
             self.hide();
+        }
+        if let Some(source) = self.notice_source
+            && self
+                .notice_read_at
+                .is_none_or(|at| now.saturating_duration_since(at) >= NOTICE_EVERY)
+        {
+            self.update = source();
+            self.notice_read_at = Some(now);
         }
     }
 
@@ -1162,5 +1188,38 @@ mod tests {
         let mut app = App::new("dev".into(), "p".into());
         app.set_secrets(Vec::new());
         assert_eq!(keys(&app), ["R", "q"]);
+    }
+
+    static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn counting_source() -> Option<crate::update::Notice> {
+        READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(crate::update::Notice {
+            latest: "0.3.0".into(),
+            command: "gsecret update".into(),
+        })
+    }
+
+    #[test]
+    fn tick_rereads_notice_after_a_minute() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut app = App::new("dev".into(), "p".into());
+        app.set_notice_source(counting_source);
+        let start = READS.load(SeqCst);
+        let t0 = Instant::now();
+        app.on_tick(t0);
+        assert_eq!(READS.load(SeqCst), start + 1);
+        assert_eq!(app.update.as_ref().unwrap().latest, "0.3.0");
+        app.on_tick(t0 + Duration::from_secs(30));
+        assert_eq!(READS.load(SeqCst), start + 1);
+        app.on_tick(t0 + Duration::from_secs(61));
+        assert_eq!(READS.load(SeqCst), start + 2);
+    }
+
+    #[test]
+    fn without_a_source_there_is_no_notice() {
+        let mut app = App::new("dev".into(), "p".into());
+        app.on_tick(Instant::now());
+        assert!(app.update.is_none());
     }
 }

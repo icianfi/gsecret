@@ -139,7 +139,12 @@ pub async fn run(cli: Cli) -> i32 {
     if matches!(command, Command::Demo { cmd: None }) {
         return cmd_demo_tui().await;
     }
-    match dispatch(command, cli.account.as_deref()).await {
+    let demo = matches!(command, Command::Demo { .. });
+    let result = dispatch(command, cli.account.as_deref()).await;
+    if result.is_ok() && !demo && std::io::stderr().is_terminal() {
+        notice_after_command();
+    }
+    match result {
         Ok(Outcome::Ok) => 0,
         Ok(Outcome::Incomplete) => 1,
         Err(e) => {
@@ -186,7 +191,16 @@ async fn cmd_tui(account: Option<&str>) -> i32 {
             return exit_code(&e);
         }
     };
-    match crate::tui::run(&GcpStore::for_account(&acct), &acct.name).await {
+    // The check runs detached and writes the cache; the TUI shows what the
+    // cache holds and re-reads it once a minute. A thread reaps the child so
+    // it is not left a zombie for the whole session
+    if let Some(mut child) = crate::update::spawn_check_if_due() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    let notices = Some(crate::update::available_notice as fn() -> _);
+    match crate::tui::run(&GcpStore::for_account(&acct), &acct.name, notices).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -200,12 +214,28 @@ async fn cmd_demo_tui() -> i32 {
     if no_terminal() {
         return 0;
     }
-    match crate::tui::run(&DemoStore::new(), DEMO_ACCOUNT).await {
+    match crate::tui::run(&DemoStore::new(), DEMO_ACCOUNT, None).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("error: {e:#}");
             1
         }
+    }
+}
+
+/// After a command, on a terminal only: the notice if the cache knows a newer
+/// release, otherwise a detached check when one is due. A script's output,
+/// and a pipeline's GitHub traffic, are left alone.
+fn notice_after_command() {
+    if let Some(notice) = crate::update::available_notice() {
+        eprintln!(
+            "\n{}",
+            crate::update::hint_line(env!("CARGO_PKG_VERSION"), &notice)
+        );
+    } else {
+        // Not reaped: this process exits right after, and the child with it
+        // reparents to init
+        drop(crate::update::spawn_check_if_due());
     }
 }
 

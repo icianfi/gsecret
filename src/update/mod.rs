@@ -356,9 +356,29 @@ pub fn command_for_this_copy() -> &'static str {
     }
 }
 
+/// The line a command prints after its output when a newer release exists.
+pub fn hint_line(current: &str, notice: &Notice) -> String {
+    format!(
+        "gsecret v{} is available (current v{current}). Run '{}'.",
+        notice.latest, notice.command
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hint_line() {
+        let n = Notice {
+            latest: "0.3.0".into(),
+            command: "gsecret update".into(),
+        };
+        assert_eq!(
+            hint_line("0.2.1", &n),
+            "gsecret v0.3.0 is available (current v0.2.1). Run 'gsecret update'."
+        );
+    }
 
     #[test]
     fn newer_compares_numbers_not_text() {
