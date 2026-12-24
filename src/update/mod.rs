@@ -397,7 +397,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update-check.json");
         assert!(claim_check(&path, 1_000_000));
-        assert!(!claim_check(&path, 1_000_000), "a second claim the same day");
+        assert!(
+            !claim_check(&path, 1_000_000),
+            "a second claim the same day"
+        );
         assert!(!claim_check(&path, 1_000_000 + 3_600));
     }
 
@@ -427,7 +430,10 @@ mod tests {
         let path = ro.join("update-check.json");
         let claimed = claim_check(&path, 1_000_000);
         std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(!claimed, "a check whose answer cannot be kept would repeat on every run");
+        assert!(
+            !claimed,
+            "a check whose answer cannot be kept would repeat on every run"
+        );
     }
 
     #[test]
