@@ -128,8 +128,10 @@ jobs:
           persist-credentials: false
       - run: shellcheck install.sh .github/scripts/*.sh
 
-  # The landing page's version is bumped by hand in the release pull request;
-  # this keeps it on the version Cargo.toml releases
+  # A merge to main that raises the version publishes it (release.yml), so what a
+  # release needs is checked here, before the merge: the landing page on the
+  # Cargo.toml version, that version's CHANGELOG section, and the script that
+  # prepares the release pull request
   site:
     runs-on: ubuntu-24.04
     steps:
@@ -137,3 +139,12 @@ jobs:
         with:
           persist-credentials: false
       - run: sh .github/scripts/check-site-version.sh
+      - name: CHANGELOG.md has the Cargo.toml version's section
+        run: |
+          set -eu
+          crate=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          sh .github/scripts/release-notes.sh "${crate}" < CHANGELOG.md > /dev/null || {
+            echo "::error::CHANGELOG.md has no '## [${crate}]' section"
+            exit 1
+          }
+      - run: sh .github/scripts/test-bump-version.sh
