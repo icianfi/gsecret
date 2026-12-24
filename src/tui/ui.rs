@@ -31,19 +31,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     ])
     .areas(f.area());
 
-    f.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                " gsecret ",
-                Style::new().add_modifier(Modifier::BOLD).fg(Color::Cyan),
-            ),
-            Span::raw(format!(
-                " account {} · project {}",
-                app.account, app.project
-            )),
-        ])),
-        header,
-    );
+    f.render_widget(Paragraph::new(header_line(app, header.width)), header);
 
     if let Mode::View(v) = &app.mode {
         draw_view(f, app, v, body);
@@ -89,6 +77,45 @@ fn pane_block(title: String, focused: bool) -> Block<'static> {
 
 fn highlight() -> Style {
     Style::new().add_modifier(Modifier::REVERSED)
+}
+
+/// The name, the account and the project, and at the right end a newer
+/// release in yellow with the command that installs it. A narrow line keeps
+/// only the version, and one narrower still drops the notice.
+fn header_line(app: &App, width: u16) -> Line<'static> {
+    let context = format!(" account {} \u{b7} project {}", app.account, app.project);
+    let mut spans = vec![
+        Span::styled(
+            " gsecret ",
+            Style::new().add_modifier(Modifier::BOLD).fg(Color::Cyan),
+        ),
+        Span::raw(context.clone()),
+    ];
+    let Some(notice) = &app.update else {
+        return Line::from(spans);
+    };
+    let used = " gsecret ".chars().count() + context.chars().count();
+    let width = usize::from(width);
+    let version = format!("\u{2191} v{}", notice.latest);
+    let command = format!(" \u{b7} {}", notice.command);
+    // One cell between the context and the notice, one after it
+    let fits = |cells: usize| used + cells + 2 <= width;
+    let full = version.chars().count() + command.chars().count();
+    let tail: Vec<Span<'static>> = if fits(full) {
+        vec![
+            Span::styled(version, Style::new().fg(Color::Yellow)),
+            Span::styled(command, Style::new().fg(Color::DarkGray)),
+        ]
+    } else if fits(version.chars().count()) {
+        vec![Span::styled(version, Style::new().fg(Color::Yellow))]
+    } else {
+        return Line::from(spans);
+    };
+    let tail_cells: usize = tail.iter().map(|s| s.content.chars().count()).sum();
+    spans.push(Span::raw(" ".repeat(width - used - tail_cells - 1)));
+    spans.extend(tail);
+    spans.push(Span::raw(" "));
+    Line::from(spans)
 }
 
 fn draw_secrets(f: &mut Frame, app: &App, area: Rect) {
@@ -868,5 +895,66 @@ mod tests {
         let screen = render(&app);
         assert!(screen.contains("q quit"), "{screen}");
         assert!(screen.contains("x disable"), "{screen}");
+    }
+
+    fn notice() -> crate::update::Notice {
+        crate::update::Notice {
+            latest: "0.3.0".into(),
+            command: "gsecret update".into(),
+        }
+    }
+
+    fn header(app: &App, width: u16) -> (String, Terminal<TestBackend>) {
+        let mut term = Terminal::new(TestBackend::new(width, 30)).unwrap();
+        term.draw(|f| draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        let line: String = (0..width)
+            .map(|x| buf[(x, 0)].symbol().to_string())
+            .collect();
+        (line, term)
+    }
+
+    #[test]
+    fn header_shows_update_notice() {
+        let mut a = app();
+        a.update = Some(notice());
+        let (line, term) = header(&a, 100);
+        assert!(
+            line.trim_end()
+                .ends_with("\u{2191} v0.3.0 \u{b7} gsecret update"),
+            "{line:?}"
+        );
+        assert!(line.starts_with(" gsecret "), "{line:?}");
+        let x = line.chars().position(|c| c == '\u{2191}').unwrap() as u16;
+        assert_eq!(term.backend().buffer()[(x, 0)].fg, Color::Yellow);
+        assert_eq!(
+            line.chars().count() - line.trim_end().chars().count(),
+            1,
+            "one cell of margin"
+        );
+    }
+
+    #[test]
+    fn header_drops_command_when_narrow() {
+        let mut a = app();
+        a.update = Some(notice());
+        let (line, _) = header(&a, 60);
+        assert!(line.trim_end().ends_with("\u{2191} v0.3.0"), "{line:?}");
+        assert!(!line.contains("gsecret update"), "{line:?}");
+    }
+
+    #[test]
+    fn header_hides_notice_when_too_narrow() {
+        let mut a = app();
+        a.update = Some(notice());
+        let (line, _) = header(&a, 45);
+        assert!(!line.contains('\u{2191}'), "{line:?}");
+        assert!(line.contains("account dev"), "{line:?}");
+    }
+
+    #[test]
+    fn header_has_no_notice_without_update() {
+        let (line, _) = header(&app(), 100);
+        assert!(!line.contains('\u{2191}'), "{line:?}");
     }
 }

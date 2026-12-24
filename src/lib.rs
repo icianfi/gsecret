@@ -12,3 +12,4 @@ pub mod http;
 pub mod secret;
 pub mod store;
 pub mod tui;
+pub mod update;

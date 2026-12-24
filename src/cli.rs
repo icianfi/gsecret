@@ -41,6 +41,15 @@ pub enum Command {
         #[command(subcommand)]
         cmd: Option<SecretCmd>,
     },
+    /// Check for a newer release and install it
+    Update {
+        /// Only report whether a newer release exists
+        #[arg(long)]
+        check: bool,
+        /// Record the answer in the cache and print nothing (what the notice runs)
+        #[arg(long, hide = true)]
+        background: bool,
+    },
 }
 
 /// The commands that read or write secrets, for a real account or the demo.
@@ -120,14 +129,22 @@ pub async fn run(cli: Cli) -> i32 {
     let Some(command) = cli.command else {
         return cmd_tui(cli.account.as_deref()).await;
     };
+    if let Command::Update { check, background } = command {
+        return cmd_update(check, background).await;
+    }
     let json = match &command {
         Command::Secret(cmd) | Command::Demo { cmd: Some(cmd) } => wants_json(cmd),
-        Command::Account { .. } | Command::Demo { cmd: None } => false,
+        Command::Account { .. } | Command::Demo { cmd: None } | Command::Update { .. } => false,
     };
     if matches!(command, Command::Demo { cmd: None }) {
         return cmd_demo_tui().await;
     }
-    match dispatch(command, cli.account.as_deref()).await {
+    let demo = matches!(command, Command::Demo { .. });
+    let result = dispatch(command, cli.account.as_deref()).await;
+    if result.is_ok() && !demo && std::io::stderr().is_terminal() {
+        notice_after_command();
+    }
+    match result {
         Ok(Outcome::Ok) => 0,
         Ok(Outcome::Incomplete) => 1,
         Err(e) => {
@@ -174,7 +191,16 @@ async fn cmd_tui(account: Option<&str>) -> i32 {
             return exit_code(&e);
         }
     };
-    match crate::tui::run(&GcpStore::for_account(&acct), &acct.name).await {
+    // The check runs detached and writes the cache; the TUI shows what the
+    // cache holds and re-reads it once a minute. A thread reaps the child so
+    // it is not left a zombie for the whole session
+    if let Some(mut child) = crate::update::spawn_check_if_due() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    let notices = Some(crate::update::available_notice as fn() -> _);
+    match crate::tui::run(&GcpStore::for_account(&acct), &acct.name, notices).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -188,13 +214,78 @@ async fn cmd_demo_tui() -> i32 {
     if no_terminal() {
         return 0;
     }
-    match crate::tui::run(&DemoStore::new(), DEMO_ACCOUNT).await {
+    match crate::tui::run(&DemoStore::new(), DEMO_ACCOUNT, None).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("error: {e:#}");
             1
         }
     }
+}
+
+/// After a command, on a terminal only: the notice if the cache knows a newer
+/// release, otherwise a detached check when one is due. A script's output,
+/// and a pipeline's GitHub traffic, are left alone.
+fn notice_after_command() {
+    if let Some(notice) = crate::update::available_notice() {
+        eprintln!(
+            "\n{}",
+            crate::update::hint_line(env!("CARGO_PKG_VERSION"), &notice)
+        );
+    } else {
+        // Not reaped: this process exits right after, and the child with it
+        // reparents to init
+        drop(crate::update::spawn_check_if_due());
+    }
+}
+
+/// `gsecret update`: asks GitHub, then reports (`--check`) or installs.
+async fn cmd_update(check: bool, background: bool) -> i32 {
+    use crate::update;
+    let Some(ep) = update::endpoints() else {
+        let e = GsecretError::Usage(
+            "debug build: set GSECRET_GITHUB_API_URL to point `update` at a server".into(),
+        );
+        report_error(&e, false);
+        return exit_code(&e);
+    };
+    if background {
+        let _ = update::check_now(&ep).await;
+        return 0;
+    }
+    let current = env!("CARGO_PKG_VERSION");
+    let latest = match update::check_now(&ep).await {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            return 1;
+        }
+    };
+    if !update::is_newer(current, &latest) {
+        println!("gsecret v{current} is already the latest version.");
+        return 0;
+    }
+    println!("Update available: v{current} -> v{latest}");
+    if check {
+        println!("\nRun `{}` to install.", update::command_for_this_copy());
+        return 0;
+    }
+    match update::install::install(&ep, &latest).await {
+        Ok(update::install::Attestation::Verified) => println!("Build attestation verified"),
+        Ok(update::install::Attestation::Skipped) => {
+            let asset = update::platform_slug()
+                .map(|slug| update::asset_name(slug, &latest))
+                .unwrap_or_default();
+            println!("Skipping the build attestation check (needs gh, logged in):");
+            println!("  {}", update::install::attestation_command(&asset));
+        }
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            return 1;
+        }
+    }
+    println!("Updated gsecret v{current} -> v{latest}.");
+    0
 }
 
 pub fn exit_code(e: &GsecretError) -> i32 {
@@ -232,7 +323,7 @@ async fn dispatch(command: Command, account: Option<&str>) -> Result<Outcome, Gs
             check_stray(&cmd)?;
             run_secret_cmd(&GcpStore::for_account(cfg.resolve(account)?), cmd).await
         }
-        Command::Demo { .. } => unreachable!("handled above"),
+        Command::Demo { .. } | Command::Update { .. } => unreachable!("handled above"),
     }
 }
 

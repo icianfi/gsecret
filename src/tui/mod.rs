@@ -20,11 +20,16 @@ use std::time::{Duration, Instant};
 const TICK: Duration = Duration::from_millis(250);
 
 /// Opens the TUI over `store`; `account` is the name the header shows.
-pub async fn run<S: SecretStore>(store: &S, account: &str) -> anyhow::Result<()> {
+/// `notices` reads the new-version notice, and is `None` for the demo.
+pub async fn run<S: SecretStore>(
+    store: &S,
+    account: &str,
+    notices: Option<fn() -> Option<crate::update::Notice>>,
+) -> anyhow::Result<()> {
     // ratatui::init enters the alternate screen and installs a panic hook
     // that restores the terminal before the panic message is printed
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, store, account).await;
+    let result = event_loop(&mut terminal, store, account, notices).await;
     ratatui::restore();
     result
 }
@@ -33,8 +38,12 @@ async fn event_loop<S: SecretStore>(
     terminal: &mut DefaultTerminal,
     store: &S,
     account: &str,
+    notices: Option<fn() -> Option<crate::update::Notice>>,
 ) -> anyhow::Result<()> {
     let mut app = App::new(account.to_string(), store.project().to_string());
+    if let Some(source) = notices {
+        app.set_notice_source(source);
+    }
     let mut pending = Some(Effect::Refresh);
     loop {
         if let Some(effect) = pending.take() {

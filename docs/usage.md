@@ -59,6 +59,35 @@ With Rust 1.89 or newer:
 cargo install --git https://github.com/icianfi/gsecret gsecret
 ```
 
+### Updating
+
+gsecret asks GitHub for the latest release at most once a day, in the background, and
+keeps the answer in `update-check.json` beside `config.toml`; nothing waits for it.
+When a newer release exists:
+
+- the TUI shows `↑ vX.Y.Z · gsecret update` at the right of its header, the version in
+  yellow; it re-reads the answer once a minute, so a check that finishes while it is
+  open shows up;
+- a command that succeeds prints `gsecret vX.Y.Z is available (current vA.B.C). Run
+  'gsecret update'.` on stderr after its output, only when stderr is a terminal.
+  Redirected or captured stderr (`2>/dev/null`, cron, most CI) sees nothing and starts
+  no check; a script run from a terminal inherits it, so set
+  `GSECRET_NO_UPDATE_CHECK=1` there to keep it quiet. If the configuration directory
+  cannot be written, no check runs at all.
+
+`gsecret update` downloads the release for your machine and checks it like the install
+script: its `.sha256` always, and its build attestation when `gh` is installed and
+logged in (otherwise it says it skipped it and how to run it). It then runs the new
+binary's `--version` and replaces the installed file in one rename. Any failure leaves
+the installed binary as it was. `gsecret update --check` only reports.
+
+A copy installed with `cargo install` is never replaced; `update` prints the `cargo
+install` command instead. If the binary's directory is not writable, reinstall with
+`install.sh --dir` somewhere you own, or run `update` with sudo.
+
+`GSECRET_NO_UPDATE_CHECK=1` turns the background check and the notice off;
+`gsecret update` still works when run by hand. `gsecret demo` never checks.
+
 ### Uninstall
 
 Delete the binary (`~/.local/bin/gsecret`, or `~/.cargo/bin/gsecret` after
@@ -204,7 +233,9 @@ copies some editors keep elsewhere.
 |---|---|
 | `GSECRET_CONFIG_DIR` | The directory of `config.toml`. Default: `~/Library/Application Support/gsecret` on macOS, `~/.config/gsecret` on Linux (`$XDG_CONFIG_HOME/gsecret` if set) |
 | `VISUAL`, `EDITOR` | The editor for `e`, in that order; `vi` if neither is set |
-| `PATH` | Where `gcloud` and the clipboard tool are found |
+| `PATH` | Where `gcloud`, the clipboard tool, `tar` and (optionally) `gh` are found |
+| `GSECRET_NO_UPDATE_CHECK` | Anything but empty or `0` turns off the new-version check and notice ([Updating](#updating)) |
 
 `config.toml` holds account, configuration and project names only, never a token or a
-value, and is written with mode `0600`.
+value, and is written with mode `0600`. `update-check.json`, beside it, holds the
+latest release's version and when it was checked.

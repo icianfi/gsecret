@@ -142,3 +142,34 @@ never published twice.
 The cost is that anyone with write access can create a `v*` tag; today that is the
 maintainer alone. The Release workflow still refuses a tag that does not match
 `Cargo.toml` or is not on `main`.
+
+## 8. gsecret checks for new releases, and can update itself
+
+**Status:** Accepted, 0.3.0
+
+People installed with a script and then never heard of a fix again. A notice needs to
+know the latest release, which means a call to GitHub, the first connection gsecret
+makes to anything but Google.
+
+The check runs in the background and only ever feeds a cache (`update-check.json`):
+the TUI and the commands read the file, so nothing waits on the network. It runs at
+most once a day, because releases are rare and a secrets tool should call out as little
+as it can, and a failure counts as a check so an offline laptop does not retry on every
+start. Commands start it, and print the notice, only when stderr is a terminal, so
+captured output stays clean and a CI job without a terminal never calls GitHub. A check
+is recorded before it starts, and one whose answer cannot be recorded never starts. The request carries no
+token, account or secret name, and `GSECRET_NO_UPDATE_CHECK` turns it off.
+
+`gsecret update` checks a release exactly as `install.sh` does: the `.sha256` always,
+the build attestation through `gh` when it is logged in. Requiring the attestation
+would lock out everyone without `gh`; verifying Sigstore inside gsecret would add a
+large cryptographic dependency. Every check runs before a single rename in the
+binary's own directory, so a failure leaves the installed file as it was. A `cargo
+install` copy is left to cargo.
+
+As with [decision 4](#4-the-release-binary-cannot-be-pointed-elsewhere), the URLs are
+fixed in the release binary; the variables that point them at a test server exist in
+debug builds only, and a debug build without them never calls GitHub.
+
+The cost is a call to GitHub a day from every interactive user who leaves it on, and
+an `update` whose guarantee without `gh` is integrity, not provenance.

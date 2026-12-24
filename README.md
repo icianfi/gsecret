@@ -60,6 +60,14 @@ against the build attestation, which proves this repository's release workflow b
 It refuses to install on any mismatch. A download by hand, Gatekeeper and building from
 source: [docs/usage.md](docs/usage.md#install).
 
+### Updating
+
+When a newer release exists, the TUI shows `↑ vX.Y.Z` in yellow in its header and
+commands print one line after their output. `gsecret update` installs it, checked the
+same way as the install script; `gsecret update --check` only reports.
+`GSECRET_NO_UPDATE_CHECK=1` turns the check off
+([what it sends](SECURITY.md#calls-outside-google)).
+
 ## Quick start
 
 ```sh
