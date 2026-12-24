@@ -111,3 +111,34 @@ real account, and its tests cover it without a mock server.
 
 The cost is one more layer between the TUI and the API, and a fixture that has to keep
 behaving like Secret Manager (`latest`, disabled and destroyed versions, errors).
+
+## 7. A merge that raises the version publishes it
+
+**Status:** Accepted, 0.2.2
+
+Until 0.2.1 a release was a pull request that set the version by hand in six places,
+then a tag pushed by the maintainer. The goal was to publish on merge without storing a
+token with write access: every archive is attested by the Release workflow, and a
+long-lived secret that can push would be the easiest way around that.
+
+Tools that open the release pull request themselves (release-plz, release-please) need
+such a token: what the workflow token creates starts no other workflow, so their pull
+request would get no CI and `main` requires it. They also write the CHANGELOG from
+commit messages, where gsecret's is written for people.
+
+Instead, `.github/scripts/bump-version.sh` prepares the pull request and, on a push to
+`main`, the Release workflow publishes when that commit raised the version in
+`Cargo.toml` and the version has no tag; publishing creates the tag with the workflow
+token. Each push to `main` runs in a concurrency group of its own, so a later push
+cannot drop a pending release, and only the commit that raised the version publishes
+it. That needs the tag ruleset to allow
+creating `v*` tags: GitHub refuses the GitHub Actions app as a bypass actor on a
+repository owned by a user ("must be part of the ruleset source or owner
+organization"), so the ruleset keeps only its update and deletion rules. Checked on a
+throwaway repository: the workflow token could create the tag but neither move nor
+delete it, and the tag it created started no `push: tags` workflow, so a release is
+never published twice.
+
+The cost is that anyone with write access can create a `v*` tag; today that is the
+maintainer alone. The Release workflow still refuses a tag that does not match
+`Cargo.toml` or is not on `main`.

@@ -88,20 +88,36 @@ adds a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 
 ## Releasing
 
-For maintainers.
+For maintainers. Merging a pull request that raises the version publishes it.
 
-1. Move the `## [Unreleased]` entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading and
-   set `version = "X.Y.Z"` in `Cargo.toml` and in `site/index.html` (CI checks that they
-   match). Merge that through a pull request.
-2. Optionally, run the Release workflow by hand (`workflow_dispatch`): it builds the four
-   archives as a dry run and publishes nothing.
-3. Tag the merged commit on `main` and push the tag:
+1. Write the release's entries under `## [Unreleased]` in `CHANGELOG.md` (they usually
+   arrive with each pull request).
+2. On an up-to-date `main` with a clean tree, run:
 
    ```sh
-   git tag vX.Y.Z && git push origin vX.Y.Z
+   git switch -c release/vX.Y.Z
+   sh .github/scripts/bump-version.sh X.Y.Z
    ```
 
-The Release workflow checks that the tag matches `Cargo.toml`, that the commit is on
-`main` and that `CHANGELOG.md` has the version's section. It then runs CI, builds and
-attests the macOS and Linux archives, and publishes the GitHub release with that
-CHANGELOG section as its notes.
+   It sets `X.Y.Z` in `Cargo.toml`, `Cargo.lock`, `site/index.html`, `README.md` and
+   `docs/usage.md`, and moves the `[Unreleased]` entries under `## [X.Y.Z] - <today>`.
+   It refuses a version that is not greater than the current one, a dirty tree and an
+   empty `[Unreleased]`, and commits nothing.
+3. Commit `chore(release): X.Y.Z` and open a pull request. CI checks that the page and
+   the CHANGELOG match `Cargo.toml`.
+4. Merge it. The Release workflow sees a version with no tag, runs CI, builds and
+   attests the macOS and Linux archives, and publishes the GitHub release with the
+   CHANGELOG section as its notes, creating the `vX.Y.Z` tag on the merged commit.
+
+Only the commit that raises the version publishes; every other push to `main` stops at
+the workflow's first job. A dry run is still available: run the Release workflow by
+hand (`workflow_dispatch`) to build the four archives without publishing.
+
+If the automatic run fails and a rerun does not fix it, push the tag by hand on the
+release commit (`git tag vX.Y.Z <commit> && git push origin vX.Y.Z`): the workflow
+publishes after the same checks. Never push the tag while the automatic run is still
+going, or both runs try to publish.
+
+Release tags cannot be moved or deleted once created: the tag ruleset blocks it for
+everyone. See
+[decision 7](docs/decisions.md#7-a-merge-that-raises-the-version-publishes-it).
