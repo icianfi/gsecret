@@ -68,9 +68,12 @@ When a newer release exists:
 - the TUI shows `↑ vX.Y.Z · gsecret update` at the right of its header, the version in
   yellow; it re-reads the answer once a minute, so a check that finishes while it is
   open shows up;
-- a command prints `gsecret vX.Y.Z is available (current vA.B.C). Run 'gsecret
-  update'.` on stderr after its output, only when stderr is a terminal. A script, a
-  pipe or a CI job sees nothing, and starts no check either.
+- a command that succeeds prints `gsecret vX.Y.Z is available (current vA.B.C). Run
+  'gsecret update'.` on stderr after its output, only when stderr is a terminal.
+  Redirected or captured stderr (`2>/dev/null`, cron, most CI) sees nothing and starts
+  no check; a script run from a terminal inherits it, so set
+  `GSECRET_NO_UPDATE_CHECK=1` there to keep it quiet. If the configuration directory
+  cannot be written, no check runs at all.
 
 `gsecret update` downloads the release for your machine and checks it like the install
 script: its `.sha256` always, and its build attestation when `gh` is installed and

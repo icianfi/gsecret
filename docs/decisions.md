@@ -155,8 +155,9 @@ The check runs in the background and only ever feeds a cache (`update-check.json
 the TUI and the commands read the file, so nothing waits on the network. It runs at
 most once a day, because releases are rare and a secrets tool should call out as little
 as it can, and a failure counts as a check so an offline laptop does not retry on every
-start. Commands start it, and print the notice, only when stderr is a terminal: a
-script's output stays clean and a CI job never calls GitHub. The request carries no
+start. Commands start it, and print the notice, only when stderr is a terminal, so
+captured output stays clean and a CI job without a terminal never calls GitHub. A check
+is recorded before it starts, and one whose answer cannot be recorded never starts. The request carries no
 token, account or secret name, and `GSECRET_NO_UPDATE_CHECK` turns it off.
 
 `gsecret update` checks a release exactly as `install.sh` does: the `.sha256` always,

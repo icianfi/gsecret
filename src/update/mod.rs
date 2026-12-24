@@ -325,6 +325,30 @@ pub async fn check_now(ep: &Endpoints) -> Result<String> {
     }
 }
 
+/// Reserves today's check before a child is started: when one is due, notes
+/// it in the cache as an attempt (keeping the version already known) and
+/// says yes. Commands that start while that check runs then find it not due,
+/// and a cache that cannot be written never claims, so a read-only config
+/// directory costs no request at all rather than one per command.
+pub fn claim_check(path: &Path, now: u64) -> bool {
+    let cache = read_cache(path);
+    if !check_due(cache.as_ref(), now) {
+        return false;
+    }
+    let claimed = match cache {
+        Some(c) => Cache {
+            failed_at: Some(now),
+            ..c
+        },
+        None => Cache {
+            latest_version: String::new(),
+            checked_at: 0,
+            failed_at: Some(now),
+        },
+    };
+    write_cache(path, &claimed).is_ok()
+}
+
 /// Starts `gsecret update --check --background` detached when a check is
 /// due, and never waits for it: the answer lands in the cache for the next
 /// read. Returns the child so a long-lived caller (the TUI) can reap it.
@@ -332,7 +356,7 @@ pub fn spawn_check_if_due() -> Option<std::process::Child> {
     if env_disabled() || endpoints().is_none() {
         return None;
     }
-    if !check_due(read_cache(&cache_path()).as_ref(), now_secs()) {
+    if !claim_check(&cache_path(), now_secs()) {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
@@ -367,6 +391,44 @@ pub fn hint_line(current: &str, notice: &Notice) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claiming_a_check_makes_the_next_one_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("update-check.json");
+        assert!(claim_check(&path, 1_000_000));
+        assert!(!claim_check(&path, 1_000_000), "a second claim the same day");
+        assert!(!claim_check(&path, 1_000_000 + 3_600));
+    }
+
+    #[test]
+    fn claiming_keeps_the_known_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("update-check.json");
+        let old = Cache {
+            latest_version: "0.3.0".into(),
+            checked_at: 1,
+            failed_at: None,
+        };
+        write_cache(&path, &old).unwrap();
+        assert!(claim_check(&path, 1_000_000));
+        let c = read_cache(&path).unwrap();
+        assert_eq!(c.latest_version, "0.3.0");
+        assert_eq!(c.checked_at, 1);
+    }
+
+    #[test]
+    fn an_unwritable_cache_never_claims() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let ro = dir.path().join("ro");
+        std::fs::create_dir(&ro).unwrap();
+        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let path = ro.join("update-check.json");
+        let claimed = claim_check(&path, 1_000_000);
+        std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!claimed, "a check whose answer cannot be kept would repeat on every run");
+    }
 
     #[test]
     fn the_hint_line() {

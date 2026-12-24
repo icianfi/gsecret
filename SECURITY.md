@@ -54,8 +54,10 @@ checks that the release binary does not contain it.
 
 The new-version check is the only connection that does not go to Google: a `GET` of
 `https://api.github.com/repos/icianfi/gsecret/releases/latest`, at most once a day, in
-the background, from the TUI or from a command whose stderr is a terminal (never from a
-script or a pipe). It carries no token, account, project or secret name; GitHub sees
+the background, from the TUI or from a command whose stderr is a terminal. Redirected
+or captured stderr (`2>/dev/null`, cron, most CI) never starts it; a script run from a
+terminal inherits that terminal and can, so set `GSECRET_NO_UPDATE_CHECK=1` there if
+you mind. It carries no token, account, project or secret name; GitHub sees
 your IP address and, in the User-Agent, the gsecret version. `gsecret update` also
 downloads the release archive and its `.sha256` from `github.com`, following redirects
 only to GitHub's asset host. `GSECRET_NO_UPDATE_CHECK=1` turns the background check off.
