@@ -50,6 +50,23 @@ The release binary always talks to `https://secretmanager.googleapis.com`. The v
 the tests use to point it at a mock server is compiled into debug builds only, and CI
 checks that the release binary does not contain it.
 
+## Calls outside Google
+
+The new-version check is the only connection that does not go to Google: a `GET` of
+`https://api.github.com/repos/icianfi/gsecret/releases/latest`, at most once a day, in
+the background, from the TUI or from a command whose stderr is a terminal (never from a
+script or a pipe). It carries no token, account, project or secret name; GitHub sees
+your IP address and, in the User-Agent, the gsecret version. `gsecret update` also
+downloads the release archive and its `.sha256` from `github.com`, following redirects
+only to GitHub's asset host. `GSECRET_NO_UPDATE_CHECK=1` turns the background check off.
+
+`gsecret update` replaces the binary only after the archive matches its `.sha256` and,
+when `gh` is logged in, its build attestation verifies, the same checks as
+`install.sh`. The `.sha256` alone proves the download is intact, not who built it.
+As with the Secret Manager URL, the variables the tests use to point the check and the
+download at a mock server exist in debug builds only, and CI checks that the release
+binary contains neither.
+
 ## Writes
 
 - Publishing a version disables every other `ENABLED` version unless `--keep-previous`

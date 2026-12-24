@@ -14,6 +14,7 @@
 | [`gsecret get`](#gsecret-get) | A value, byte for byte, on stdout |
 | [`gsecret set`](#gsecret-set) | Publishes a new version and disables the others |
 | [`gsecret demo`](#gsecret-demo) | The TUI, or any of the four above, on made-up secrets |
+| [`gsecret update`](#gsecret-update) | Installs the latest release, or reports it with `--check` |
 
 ## gsecret account
 
@@ -164,6 +165,30 @@ disabled: 2
 ```
 
 ![The gsecret commands run on the demo project](demo-cli.gif)
+
+## gsecret update
+
+```sh
+gsecret update            # install the latest release over this binary
+gsecret update --check    # only report
+```
+
+Asks GitHub for the latest release. If it is not newer, prints
+`gsecret vX is already the latest version.` and exits 0. Otherwise `--check` prints
+`Update available: vX -> vY` and the command that installs it; without `--check` the
+release is downloaded, checked against its `.sha256` and, when `gh` is logged in, its
+build attestation, and put in place of the running binary:
+
+```console
+$ gsecret update
+Update available: v0.2.1 -> v0.3.0
+Build attestation verified
+Updated gsecret v0.2.1 -> v0.3.0.
+```
+
+Exit code 1 when GitHub cannot be reached, a check fails (nothing is replaced), the
+copy was installed by `cargo` or the directory is not writable. Details and the
+background notice: [Updating](usage.md#updating).
 
 ## Scripting
 

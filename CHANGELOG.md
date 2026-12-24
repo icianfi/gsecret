@@ -6,6 +6,15 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A notice when a newer release exists: `↑ vX.Y.Z` in yellow in the TUI header, and one
+  line on stderr after a command run in a terminal. The check runs in the background at
+  most once a day; `GSECRET_NO_UPDATE_CHECK=1` turns it off.
+- `gsecret update` installs the latest release over the running binary, checked against
+  its `.sha256` and, when `gh` is logged in, its build attestation;
+  `gsecret update --check` only reports.
+
 ## [0.2.1] - 2026-12-24
 
 ### Added

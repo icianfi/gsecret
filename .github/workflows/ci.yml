@@ -64,21 +64,23 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked
-      # A release binary that read this variable would send the access token
-      # wherever the environment said. The name is compiled in under
-      # debug_assertions only, so it must be in the debug binary `cargo test`
-      # just built (the control: a renamed variable would otherwise pass for the
-      # wrong reason) and absent from the release one.
+      # A release binary that read these variables would send the access token,
+      # or fetch a release, wherever the environment said. The names are
+      # compiled in under debug_assertions only, so each must be in the debug
+      # binary `cargo test` just built (the control: a renamed variable would
+      # otherwise pass for the wrong reason) and absent from the release one.
       - name: Release binary has no test endpoint
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           cargo build --locked --release
-          grep -aq GSECRET_SECRETMANAGER_URL target/debug/gsecret
-          if grep -aq GSECRET_SECRETMANAGER_URL target/release/gsecret; then
-            echo "the release binary contains GSECRET_SECRETMANAGER_URL" >&2
-            exit 1
-          fi
+          for name in GSECRET_SECRETMANAGER_URL GSECRET_GITHUB_API_URL GSECRET_GITHUB_DOWNLOAD_URL; do
+            grep -aq "${name}" target/debug/gsecret
+            if grep -aq "${name}" target/release/gsecret; then
+              echo "the release binary contains ${name}" >&2
+              exit 1
+            fi
+          done
 
   # A declared rust-version that nothing checks rots on the next dependency
   # bump; this job is what makes the Cargo.toml field a fact
