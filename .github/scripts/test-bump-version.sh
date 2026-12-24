@@ -19,6 +19,10 @@ setup() {
     rm -rf "$repo"
     mkdir -p "$repo/docs" "$repo/site" "$repo/.github/scripts"
     for f in $files; do cp "$root/$f" "$repo/$f"; done
+    # Every case starts from an empty [Unreleased], whatever the real one holds
+    awk '/^## \[Unreleased\]$/ { print; print ""; skip = 1; next }
+         skip && /^## \[/ { skip = 0 } !skip { print }' \
+        "$repo/CHANGELOG.md" > "$work/c" && mv "$work/c" "$repo/CHANGELOG.md"
     git init -q "$repo"
     commit
 }
