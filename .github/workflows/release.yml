@@ -1,11 +1,20 @@
 name: Release
 
-# A pushed v* tag is a release: CI runs on the tagged commit, the four targets
-# are built and attested, and a GitHub release is published with every archive
-# and its checksum. A manual dispatch builds the same four archives as a dry
-# run and publishes nothing.
+# A merge to main that raises the version in Cargo.toml is a release: CI runs on
+# that commit, the four targets are built and attested, and a GitHub release is
+# published with every archive and its checksum, creating the v<version> tag. A
+# pushed v* tag does the same for the commit it names (the manual path). A
+# manual dispatch builds the same four archives as a dry run and publishes
+# nothing.
+#
+# The tag is created by this workflow's GITHUB_TOKEN, so it starts no second
+# run, and the tag ruleset lets nobody move or delete it afterwards.
 on:
   push:
+    # Every push to main runs verify, which stops at once unless Cargo.toml
+    # names a version with no tag; a paths filter is avoided on purpose, so the
+    # tag trigger never depends on how GitHub combines the two
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -25,12 +34,14 @@ env:
 
 jobs:
   # A tag is a request to publish a binary, so it must name a commit already on
-  # main and the version that commit declares in Cargo.toml
+  # main and the version that commit declares in Cargo.toml. A push to main
+  # publishes only a version that has no tag yet; most pushes stop here
   verify:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.check.outputs.tag }}
       publish: ${{ steps.check.outputs.publish }}
+      run: ${{ steps.check.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,12 +56,27 @@ jobs:
             echo "::error::CHANGELOG.md has no '## [${crate}]' section"
             exit 1
           }
-          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             {
               echo "tag=v${crate}"
               echo "publish=false"
+              echo "run=true"
             } >> "$GITHUB_OUTPUT"
             echo "Dry run of ${crate}; nothing is published."
+            exit 0
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "branch" ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v${crate}" > /dev/null; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "v${crate} is already released; nothing to do."
+              exit 0
+            fi
+            {
+              echo "tag=v${crate}"
+              echo "publish=true"
+              echo "run=true"
+            } >> "$GITHUB_OUTPUT"
+            echo "Releasing v${crate} from ${GITHUB_SHA}."
             exit 0
           fi
           if [ "${GITHUB_REF_NAME}" != "v${crate}" ]; then
@@ -66,15 +92,18 @@ jobs:
           {
             echo "tag=${GITHUB_REF_NAME}"
             echo "publish=true"
+            echo "run=true"
           } >> "$GITHUB_OUTPUT"
 
   ci:
     needs: verify
+    if: needs.verify.outputs.run == 'true'
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
 
   build:
     name: Build ${{ matrix.slug }}
     needs: [verify, ci]
+    if: needs.verify.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -165,7 +194,8 @@ jobs:
           path: assets
           merge-multiple: true
       # Created as a draft with every asset, then published: a release is never
-      # visible as latest while it is missing an archive
+      # visible as latest while it is missing an archive. From a tag, the tag
+      # must exist; from main, publishing creates it on the merged commit
       - name: Publish the release
         env:
           TAG: ${{ needs.verify.outputs.tag }}
@@ -175,6 +205,11 @@ jobs:
           ls -l assets
           test "$(find assets -name '*.tar.gz' | wc -l)" -eq 4
           .github/scripts/release-notes.sh "${TAG#v}" < CHANGELOG.md > notes.md
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            where="--verify-tag"
+          else
+            where="--target=${GITHUB_SHA}"
+          fi
           gh release create "${TAG}" assets/* --repo "${GITHUB_REPOSITORY}" \
-            --draft --verify-tag --title "${TAG}" --notes-file notes.md
+            --draft "${where}" --title "${TAG}" --notes-file notes.md
           gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
