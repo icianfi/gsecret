@@ -41,6 +41,15 @@ pub enum Command {
         #[command(subcommand)]
         cmd: Option<SecretCmd>,
     },
+    /// Check for a newer release and install it
+    Update {
+        /// Only report whether a newer release exists
+        #[arg(long)]
+        check: bool,
+        /// Record the answer in the cache and print nothing (what the notice runs)
+        #[arg(long, hide = true)]
+        background: bool,
+    },
 }
 
 /// The commands that read or write secrets, for a real account or the demo.
@@ -120,9 +129,12 @@ pub async fn run(cli: Cli) -> i32 {
     let Some(command) = cli.command else {
         return cmd_tui(cli.account.as_deref()).await;
     };
+    if let Command::Update { check, background } = command {
+        return cmd_update(check, background).await;
+    }
     let json = match &command {
         Command::Secret(cmd) | Command::Demo { cmd: Some(cmd) } => wants_json(cmd),
-        Command::Account { .. } | Command::Demo { cmd: None } => false,
+        Command::Account { .. } | Command::Demo { cmd: None } | Command::Update { .. } => false,
     };
     if matches!(command, Command::Demo { cmd: None }) {
         return cmd_demo_tui().await;
@@ -197,6 +209,41 @@ async fn cmd_demo_tui() -> i32 {
     }
 }
 
+/// `gsecret update`: asks GitHub, then reports (`--check`) or installs.
+async fn cmd_update(check: bool, background: bool) -> i32 {
+    use crate::update;
+    let Some(ep) = update::endpoints() else {
+        let e = GsecretError::Usage(
+            "debug build: set GSECRET_GITHUB_API_URL to point `update` at a server".into(),
+        );
+        report_error(&e, false);
+        return exit_code(&e);
+    };
+    if background {
+        let _ = update::check_now(&ep).await;
+        return 0;
+    }
+    let current = env!("CARGO_PKG_VERSION");
+    let latest = match update::check_now(&ep).await {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            return 1;
+        }
+    };
+    if !update::is_newer(current, &latest) {
+        println!("gsecret v{current} is already the latest version.");
+        return 0;
+    }
+    println!("Update available: v{current} -> v{latest}");
+    if check {
+        println!("\nRun `{}` to install.", update::command_for_this_copy());
+        return 0;
+    }
+    eprintln!("error: installing is not available yet");
+    1
+}
+
 pub fn exit_code(e: &GsecretError) -> i32 {
     match e {
         GsecretError::Usage(_) => 2,
@@ -232,7 +279,7 @@ async fn dispatch(command: Command, account: Option<&str>) -> Result<Outcome, Gs
             check_stray(&cmd)?;
             run_secret_cmd(&GcpStore::for_account(cfg.resolve(account)?), cmd).await
         }
-        Command::Demo { .. } => unreachable!("handled above"),
+        Command::Demo { .. } | Command::Update { .. } => unreachable!("handled above"),
     }
 }
 

@@ -254,6 +254,106 @@ pub fn available_notice() -> Option<Notice> {
     notice_for(env!("CARGO_PKG_VERSION"), &cache.latest_version, method)
 }
 
+fn user_agent() -> String {
+    format!("gsecret/{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// The latest release's version, without the leading `v`.
+pub async fn fetch_latest(ep: &Endpoints) -> Result<String> {
+    let url = format!("{}/repos/{REPO}/releases/latest", ep.api);
+    let response = crate::http::client_builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .context("Failed to build the HTTP client")?
+        .get(&url)
+        .header("User-Agent", user_agent())
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .context("Failed to reach GitHub")?;
+    let status = response.status().as_u16();
+    if status == 404 {
+        anyhow::bail!("{REPO} has no published releases yet");
+    }
+    if status != 200 {
+        anyhow::bail!("GitHub answered {status} for the latest release");
+    }
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .context("GitHub sent a release that is not JSON")?;
+    let tag = body["tag_name"]
+        .as_str()
+        .context("The latest release has no tag_name")?;
+    Ok(tag.strip_prefix('v').unwrap_or(tag).to_string())
+}
+
+/// Asks GitHub now and records the answer: a success replaces the cache, a
+/// failure keeps the version the last success learned and notes the time.
+pub async fn check_now(ep: &Endpoints) -> Result<String> {
+    let path = cache_path();
+    let now = now_secs();
+    match fetch_latest(ep).await {
+        Ok(latest) => {
+            let _ = write_cache(
+                &path,
+                &Cache {
+                    latest_version: latest.clone(),
+                    checked_at: now,
+                    failed_at: None,
+                },
+            );
+            Ok(latest)
+        }
+        Err(e) => {
+            let cache = match read_cache(&path) {
+                Some(c) => Cache {
+                    failed_at: Some(now),
+                    ..c
+                },
+                None => Cache {
+                    latest_version: String::new(),
+                    checked_at: 0,
+                    failed_at: Some(now),
+                },
+            };
+            let _ = write_cache(&path, &cache);
+            Err(e)
+        }
+    }
+}
+
+/// Starts `gsecret update --check --background` detached when a check is
+/// due, and never waits for it: the answer lands in the cache for the next
+/// read. Returns the child so a long-lived caller (the TUI) can reap it.
+pub fn spawn_check_if_due() -> Option<std::process::Child> {
+    if env_disabled() || endpoints().is_none() {
+        return None;
+    }
+    if !check_due(read_cache(&cache_path()).as_ref(), now_secs()) {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    std::process::Command::new(exe)
+        .args(["update", "--check", "--background"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()
+}
+
+/// The command that installs a newer version for this copy.
+pub fn command_for_this_copy() -> &'static str {
+    let method = std::env::current_exe()
+        .map(|exe| install_method(&exe, &cargo_home()))
+        .unwrap_or(InstallMethod::Binary);
+    match method {
+        InstallMethod::Binary => "gsecret update",
+        InstallMethod::Cargo => CARGO_COMMAND,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
