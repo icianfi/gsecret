@@ -32,6 +32,8 @@ base64 = "0.23"
 libc = "0.2"
 # Already in the tree through ratatui; wraps diff lines by display width.
 unicode-width = "0.2"
+# Already in the tree through rustls; its SHA-256 checks a downloaded release.
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 
 [dev-dependencies]
 wiremock = "0.6"

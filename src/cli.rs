@@ -240,8 +240,22 @@ async fn cmd_update(check: bool, background: bool) -> i32 {
         println!("\nRun `{}` to install.", update::command_for_this_copy());
         return 0;
     }
-    eprintln!("error: installing is not available yet");
-    1
+    match update::install::install(&ep, &latest).await {
+        Ok(update::install::Attestation::Verified) => println!("Build attestation verified"),
+        Ok(update::install::Attestation::Skipped) => {
+            let asset = update::platform_slug()
+                .map(|slug| update::asset_name(slug, &latest))
+                .unwrap_or_default();
+            println!("Skipping the build attestation check (needs gh, logged in):");
+            println!("  {}", update::install::attestation_command(&asset));
+        }
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            return 1;
+        }
+    }
+    println!("Updated gsecret v{current} -> v{latest}.");
+    0
 }
 
 pub fn exit_code(e: &GsecretError) -> i32 {

@@ -6,6 +6,8 @@
 //! or to print. The request carries no token, account or secret name: only
 //! the version, in the User-Agent.
 
+pub mod install;
+
 use anyhow::{Context, Result};
 use std::io::Write;
 use std::path::{Path, PathBuf};
