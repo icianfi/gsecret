@@ -12,9 +12,10 @@ permissions:
   contents: read
 
 # A newer push to a branch supersedes the run on the older commit; main never
-# cancels itself
+# cancels itself. When release.yml calls this workflow, github.* is the caller's,
+# so the workflow name keeps that run out of the group of CI's own push run
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:

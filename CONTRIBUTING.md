@@ -109,10 +109,14 @@ For maintainers. Merging a pull request that raises the version publishes it.
    attests the macOS and Linux archives, and publishes the GitHub release with the
    CHANGELOG section as its notes, creating the `vX.Y.Z` tag on the merged commit.
 
-Pushes to `main` that do not raise the version stop at the workflow's first job. A
-dry run is still available: run the Release workflow by hand (`workflow_dispatch`) to
-build the four archives without publishing. Pushing a `vX.Y.Z` tag by hand also still
-publishes, after the same checks (the tag must match `Cargo.toml` and be on `main`).
+Only the commit that raises the version publishes; every other push to `main` stops at
+the workflow's first job. A dry run is still available: run the Release workflow by
+hand (`workflow_dispatch`) to build the four archives without publishing.
+
+If the automatic run fails and a rerun does not fix it, push the tag by hand on the
+release commit (`git tag vX.Y.Z <commit> && git push origin vX.Y.Z`): the workflow
+publishes after the same checks. Never push the tag while the automatic run is still
+going, or both runs try to publish.
 
 Release tags cannot be moved or deleted once created: the tag ruleset blocks it for
 everyone. See

@@ -127,8 +127,11 @@ request would get no CI and `main` requires it. They also write the CHANGELOG fr
 commit messages, where gsecret's is written for people.
 
 Instead, `.github/scripts/bump-version.sh` prepares the pull request and, on a push to
-`main`, the Release workflow publishes when `Cargo.toml` names a version with no tag;
-publishing creates the tag with the workflow token. That needs the tag ruleset to allow
+`main`, the Release workflow publishes when that commit raised the version in
+`Cargo.toml` and the version has no tag; publishing creates the tag with the workflow
+token. Each push to `main` runs in a concurrency group of its own, so a later push
+cannot drop a pending release, and only the commit that raised the version publishes
+it. That needs the tag ruleset to allow
 creating `v*` tags: GitHub refuses the GitHub Actions app as a bypass actor on a
 repository owned by a user ("must be part of the ruleset source or owner
 organization"), so the ruleset keeps only its update and deletion rules. Checked on a

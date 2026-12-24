@@ -24,9 +24,12 @@ permissions:
   contents: read
 
 # Never cancelled: a build stopped between the release and its last asset would
-# leave a half-made release
+# leave a half-made release. A push to main gets a group of its own commit:
+# GitHub keeps one pending run per group, so a shared group would let a later
+# push drop a pending release. Only the commit that raised the version
+# publishes, so two such runs never publish the same version
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref_type == 'tag' && github.ref || github.sha }}
   cancel-in-progress: false
 
 env:
@@ -35,7 +38,8 @@ env:
 jobs:
   # A tag is a request to publish a binary, so it must name a commit already on
   # main and the version that commit declares in Cargo.toml. A push to main
-  # publishes only a version that has no tag yet; most pushes stop here
+  # publishes only when that commit raised the version and it has no tag yet;
+  # most pushes stop here
   verify:
     runs-on: ubuntu-24.04
     outputs:
@@ -66,10 +70,21 @@ jobs:
             exit 0
           fi
           if [ "${GITHUB_REF_TYPE}" = "branch" ]; then
-            if git ls-remote --exit-code --tags origin "refs/tags/v${crate}" > /dev/null; then
+            parent=$(git show "${GITHUB_SHA}^:Cargo.toml" | grep -m1 '^version' | cut -d'"' -f2)
+            if [ "${parent}" = "${crate}" ]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "This commit does not change the version (${crate}); nothing to do."
+              exit 0
+            fi
+            found=0
+            git ls-remote --exit-code --tags origin "refs/tags/v${crate}" > /dev/null || found=$?
+            if [ "${found}" -eq 0 ]; then
               echo "run=false" >> "$GITHUB_OUTPUT"
               echo "v${crate} is already released; nothing to do."
               exit 0
+            elif [ "${found}" -ne 2 ]; then
+              echo "::error::could not list the tags on origin (git ls-remote exit ${found})"
+              exit 1
             fi
             {
               echo "tag=v${crate}"
