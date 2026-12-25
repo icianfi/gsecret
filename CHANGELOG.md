@@ -6,6 +6,8 @@ Notable changes per release. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 ### Added
 
 - A notice when a newer release exists: `↑ vX.Y.Z` in yellow in the TUI header, and one
